@@ -139,8 +139,8 @@ struct Tracker {
     /// inside one run, so a smaller one means the next packet belongs to a
     /// different run.
     last_turn: u32,
-    /// Bottom slots the last diff could not name, so the run's totals and the
-    /// tree disagree by exactly this many.
+    /// Bottom slots no master row could name, cumulative for the run. Each one
+    /// is a fragment on the tree that the run's own totals do not count.
     unresolved: usize,
 }
 
@@ -284,7 +284,12 @@ fn fold(tracker: &mut Tracker, packet: &VenusDataSet, turn: u32) {
 
     let diff = events_between(&prev, packet, &tracker.masters, turn, source);
     tracker.events.extend(diff.events);
-    tracker.unresolved = diff.unresolved_slots;
+    // Cumulative, not this turn's: a slot that failed to resolve is skipped by
+    // every later diff too — the packet that carried it is already the baseline
+    // — so its fragment stays missing from the run for the rest of the career.
+    // Reporting only the current diff would show zero the next turn while the
+    // totals were still short.
+    tracker.unresolved += diff.unresolved_slots;
 }
 
 /// The guide's phase for a turn number.
@@ -450,15 +455,23 @@ unsafe fn effect_attribute(effect_group_id: u32) -> Lookup<TrainingType> {
     let Some(table) = (unsafe { master_table("get_masterSingleModeVenusSpiritEffect") }) else {
         return Lookup::NotReady;
     };
-    let id = i32::try_from(effect_group_id).unwrap_or(0);
+    let group = i32::try_from(effect_group_id).unwrap_or(0);
     // SAFETY: `table` is a live master table with a per-group list lookup.
     let Some(get_list) = (unsafe { resolve_obj_method(table, "GetListWithSpiritEffectGroupId", 1) }) else {
         return Lookup::Missing;
     };
     // SAFETY: resolved 1-arg method on the live table.
-    let list = unsafe { call_obj_with_i32(table, get_list, id) };
+    let list = unsafe { call_obj_with_i32(table, get_list, group) };
     // SAFETY: `list` is a List<SingleModeVenusSpiritEffect> or null.
-    for row in unsafe { read_list_items(list, &["items", "_items"]) } {
+    let rows = unsafe { read_list_items(list, &["items", "_items"]) };
+    if rows.is_empty() {
+        // No rows is also what a table that has not finished loading looks
+        // like, and the two cannot be told apart here. Not cached: asking again
+        // costs one lookup, while caching a miss loses every fragment of this
+        // group for the rest of the run.
+        return Lookup::NotReady;
+    }
+    for row in rows {
         // SAFETY: `row` is a live master row.
         unsafe {
             if read_i32_field_any(row, &["EffectType"]) != EFFECT_TYPE_PARAM_UP {
@@ -469,6 +482,8 @@ unsafe fn effect_attribute(effect_group_id: u32) -> Lookup<TrainingType> {
             }
         }
     }
+    // Rows exist and none of them raises a stat, which a later read cannot
+    // change.
     Lookup::Missing
 }
 
@@ -656,6 +671,35 @@ mod tests {
 
         assert!(tracker.events.is_empty(), "events: {:?}", tracker.events);
         assert_eq!(tracker.phase, CareerPhase::Junior);
+    }
+
+    #[test]
+    fn unresolved_slots_stay_counted_after_the_turn_they_were_lost() {
+        // A slot the joins cannot name is skipped in the diff that first sees
+        // it, and every later diff compares against that same packet — so the
+        // fragment is gone for the career, and the count must not drop back to
+        // zero and read as healthy.
+        let mut tracker = Tracker::new();
+        let packet = VenusDataSet {
+            spirit_info_array: vec![slot(0, 501, 10)],
+            ..VenusDataSet::default()
+        };
+
+        fold(&mut tracker, &packet, 5);
+        assert!(tracker.events.is_empty());
+
+        fold(&mut tracker, &packet, 6);
+        assert_eq!(tracker.unresolved, 0, "the baseline packet is not a diff");
+
+        let with_slot = VenusDataSet {
+            spirit_info_array: vec![slot(0, 501, 10), slot(1, 999, 10)],
+            ..VenusDataSet::default()
+        };
+        fold(&mut tracker, &with_slot, 7);
+        assert_eq!(tracker.unresolved, 1);
+
+        fold(&mut tracker, &with_slot, 8);
+        assert_eq!(tracker.unresolved, 1, "still missing from the run");
     }
 
     #[test]
