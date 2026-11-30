@@ -9,7 +9,7 @@ use hachimi_telemetry::pb;
 
 use crate::evaluation::Aptitudes;
 use crate::memory_reader::{
-    AcquiredSkillInfo, CareerSnapshot, EvaluationInfo, GrandLivePerformance, ReservedRace, ScenarioState,
+    AcquiredSkillInfo, CareerSnapshot, EvaluationInfo, GmState, GrandLivePerformance, ReservedRace, ScenarioState,
     TrackblazerShop,
 };
 
@@ -125,7 +125,21 @@ fn scenario_state_json(state: Option<&ScenarioState>) -> String {
         None => String::new(),
         Some(ScenarioState::Trackblazer(shop)) => trackblazer_json(shop).to_string(),
         Some(ScenarioState::GrandLive(perf)) => grand_live_json(perf).to_string(),
+        Some(ScenarioState::GrandMasters(gm)) => grand_masters_json(gm).to_string(),
     }
+}
+
+/// The Grand Masters run, as the crate replays it. The event log is the whole
+/// state of a run, but it is left out here: it only grows, and telemetry is sent
+/// once per settled turn.
+#[allow(clippy::disallowed_methods)]
+fn grand_masters_json(state: &GmState) -> serde_json::Value {
+    serde_json::json!({
+        "type": "grand_masters",
+        "run": &state.run,
+        "unresolved_slots": state.unresolved_slots,
+        "ready_to_absorb": state.ready_to_absorb(),
+    })
 }
 
 #[allow(clippy::disallowed_methods)]

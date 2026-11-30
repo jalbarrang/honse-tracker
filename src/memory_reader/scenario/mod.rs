@@ -20,12 +20,15 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 pub mod grand_live;
+mod grand_masters;
 mod items;
 mod master_shop;
 mod trackblazer;
 
 pub(crate) use grand_live::reset_next_song_observer;
 pub use grand_live::{GrandLivePerformance, GrandLiveSquare, NextSongStatus, PerformanceTokens};
+pub(crate) use grand_masters::reset as reset_grand_masters;
+pub use grand_masters::GmState;
 pub use items::Worth;
 pub use trackblazer::{TrackblazerOwnedItem, TrackblazerShop, TrackblazerShopItem};
 
@@ -36,6 +39,12 @@ pub enum ScenarioState {
     Trackblazer(TrackblazerShop),
     /// Grand Live / Our Grand Concert — performance points.
     GrandLive(GrandLivePerformance),
+    /// Grand Masters / Legacies Immortal — the token tree and its advisories.
+    ///
+    /// Boxed: the replayed run is ~700 bytes (the predicted tree is arrays of
+    /// nodes), against ~100 for the other variants, and this enum travels inside
+    /// every cloned snapshot.
+    GrandMasters(Box<GmState>),
 }
 
 /// Scenario identity decoded from `single_mode_scenario.id`.
@@ -77,6 +86,7 @@ impl ScenarioKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScenarioReader {
     GrandLive,
+    GrandMasters,
     Trackblazer,
     Unsupported,
 }
@@ -85,6 +95,7 @@ impl ScenarioReader {
     const fn name(self) -> &'static str {
         match self {
             Self::GrandLive => "grand_live",
+            Self::GrandMasters => "grand_masters",
             Self::Trackblazer => "trackblazer",
             Self::Unsupported => "unsupported",
         }
@@ -94,10 +105,9 @@ impl ScenarioReader {
 const fn reader_for(scenario: ScenarioKind) -> ScenarioReader {
     match scenario {
         ScenarioKind::GrandLive => ScenarioReader::GrandLive,
+        ScenarioKind::GrandMasters => ScenarioReader::GrandMasters,
         ScenarioKind::Trackblazer => ScenarioReader::Trackblazer,
-        ScenarioKind::Ura | ScenarioKind::Aoharu | ScenarioKind::GrandMasters | ScenarioKind::Unknown => {
-            ScenarioReader::Unsupported
-        }
+        ScenarioKind::Ura | ScenarioKind::Aoharu | ScenarioKind::Unknown => ScenarioReader::Unsupported,
     }
 }
 
@@ -117,7 +127,7 @@ fn log_dispatch(raw_scenario_id: i32, scenario: ScenarioKind, reader: ScenarioRe
 
 /// Read scenario-specific state from `WorkSingleModeCharaData` (`chara`) and
 /// `WorkSingleModeData` (`wsmd`). `raw_scenario_id` comes from the character's
-/// `get_ScenarioId()` getter.
+/// `get_ScenarioId()` getter, `turn` from `WorkSingleModeData`'s own turn field.
 ///
 /// There is deliberately no reader fallback: a selected reader returning `None`
 /// stays `None`, and an unknown/unsupported ID never probes either reader.
@@ -125,6 +135,7 @@ pub(super) fn read_scenario_state(
     chara: *mut c_void,
     wsmd: *mut c_void,
     raw_scenario_id: i32,
+    turn: i32,
 ) -> Option<ScenarioState> {
     let scenario = ScenarioKind::from_raw(raw_scenario_id);
     let reader = reader_for(scenario);
@@ -134,6 +145,11 @@ pub(super) fn read_scenario_state(
         ScenarioReader::GrandLive => {
             // SAFETY: `wsmd` is a valid non-null IL2CPP object.
             unsafe { grand_live::read_performance(wsmd) }.map(ScenarioState::GrandLive)
+        }
+        // The Venus reader is a session, not a read: it needs `chara` for the
+        // scenario object and the turn to stamp what the delta produced.
+        ScenarioReader::GrandMasters => {
+            grand_masters::observe(chara, turn).map(|state| ScenarioState::GrandMasters(Box::new(state)))
         }
         ScenarioReader::Trackblazer => {
             // SAFETY: `chara` is a valid non-null IL2CPP object.
@@ -165,8 +181,17 @@ mod tests {
     }
 
     #[test]
+    fn grand_masters_selects_only_the_venus_reader() {
+        let scenario = ScenarioKind::from_raw(5);
+        assert_eq!(scenario, ScenarioKind::GrandMasters);
+        assert_eq!(reader_for(scenario), ScenarioReader::GrandMasters);
+        assert_ne!(reader_for(scenario), ScenarioReader::GrandLive);
+        assert_ne!(reader_for(scenario), ScenarioReader::Unsupported);
+    }
+
+    #[test]
     fn known_but_unsupported_scenarios_do_not_select_a_reader() {
-        for raw in [1, 2, 5] {
+        for raw in [1, 2] {
             assert_eq!(reader_for(ScenarioKind::from_raw(raw)), ScenarioReader::Unsupported);
         }
     }
@@ -175,12 +200,12 @@ mod tests {
         #[test]
         fn every_other_raw_id_fails_closed(raw in any::<i32>().prop_filter(
             "supported reader IDs are covered by unit tests",
-            |raw| !matches!(*raw, 3 | 4),
+            |raw| !matches!(*raw, 3..=5),
         )) {
             let scenario = ScenarioKind::from_raw(raw);
             prop_assert_eq!(reader_for(scenario), ScenarioReader::Unsupported);
             // Null pointers prove the unsupported path does not probe either IL2CPP reader.
-            prop_assert!(read_scenario_state(std::ptr::null_mut(), std::ptr::null_mut(), raw).is_none());
+            prop_assert!(read_scenario_state(std::ptr::null_mut(), std::ptr::null_mut(), raw, 0).is_none());
         }
     }
 }

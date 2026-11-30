@@ -1,0 +1,20 @@
+[package]
+name = "gm-tokens"
+version = "0.1.0"
+edition.workspace = true
+# Upstream is MIT; the workspace is GPL-3.0-or-later. Vendoring an MIT crate into
+# a GPL project is permitted and does not change this crate's own terms — keep it
+# so the provenance stays readable, rather than inheriting the workspace license.
+license = "MIT"
+publish = false
+description = "Grand Master token economy: fragments, the pyramid tree, facility points, goddess levels, bursts"
+
+[lib]
+name = "gm_tokens"
+
+[dependencies]
+rand = "0.9"
+serde = { workspace = true }
+
+[lints]
+workspace = true

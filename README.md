@@ -3,8 +3,10 @@
 A HUD for the Honse game, as a plugin for [Hachimi-Edge](https://github.com/Hachimi-Hachimi/Hachimi).
 
 It shows you what the game already knows but does not put on screen: what each
-training facility is really offering this turn, and — in Grand Live — where your
-performance tokens are going and what you still owe for the songs you want.
+training facility is really offering this turn, — in Grand Live — where your
+performance tokens are going and what you still owe for the songs you want, and
+— in Grandmasters — which goddess your token tree is heading for and what the
+burst economy owes you.
 
 It reads the game and draws. It does not play it for you, and it does not
 recommend: the trade stays yours.
@@ -40,6 +42,7 @@ load it.
 | **Performance** | top-left | Grand Live only. Your five tokens against their current ceiling, then the songs you still owe for and what they cost. |
 | **Lessons** | bottom-right | Grand Live only, on the Techniques Shop. Every square on offer in the game's own order, and what the ones you cannot take are short by. |
 | **Planner** | top-left | Opened with a key. Pick which songs you are saving for, per concert. |
+| **Grand Masters** | top-left | Grandmasters only. The three goddesses' insight levels, the slots filled on the token tree and the colour it is heading for, what each facility has banked, and the guide's advice for this turn. |
 | **Independent Training** | top-right | How long is left on the real-world timer, and the clock time it lands at. The only panel that shows outside a career. When it lands you get a Windows notification in your trainee's own words — the same line the mobile client uses, read from the game's text data. |
 | **Debug** | bottom-left | Off by default. Which screen you are on and why panels are or are not painting. |
 

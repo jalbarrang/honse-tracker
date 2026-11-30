@@ -589,6 +589,7 @@ pub(crate) fn reset_career_state() {
     EVAL_DIAG_LOGGED.store(false, AtomicOrdering::Relaxed);
     crate::bond_progress::clear();
     memory_reader::reset_next_song_observer();
+    memory_reader::reset_grand_masters();
     deck_bonuses::clear();
     if let Ok(mut guard) = PREV_SUPPORT_IDS.lock() {
         guard.clear();

@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/career-viewer",
     "crates/edge-sdk",
+    "crates/gm-tokens",
     "crates/honse-career-meta",
     "crates/honse-services",
     "crates/honse-telemetry",
@@ -27,6 +28,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 edge-sdk = { path = "crates/edge-sdk" }
+gm-tokens = { path = "crates/gm-tokens" }
 honse-career-meta = { path = "crates/honse-career-meta" }
 honse-services = { path = "crates/honse-services" }
 hachimi_telemetry = { package = "honse-telemetry", path = "crates/honse-telemetry" }
