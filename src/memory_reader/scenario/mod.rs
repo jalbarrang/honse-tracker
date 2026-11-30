@@ -20,12 +20,15 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 pub mod grand_live;
+mod grand_masters;
 mod items;
 mod master_shop;
 mod trackblazer;
 
 pub(crate) use grand_live::reset_next_song_observer;
 pub use grand_live::{GrandLivePerformance, GrandLiveSquare, NextSongStatus, PerformanceTokens};
+pub(crate) use grand_masters::reset as reset_grand_masters;
+pub use grand_masters::GmState;
 pub use items::Worth;
 pub use trackblazer::{TrackblazerOwnedItem, TrackblazerShop, TrackblazerShopItem};
 
@@ -36,6 +39,8 @@ pub enum ScenarioState {
     Trackblazer(TrackblazerShop),
     /// Grand Live / Our Grand Concert — performance points.
     GrandLive(GrandLivePerformance),
+    /// Grand Masters / Legacies Immortal — the token tree and its advisories.
+    GrandMasters(GmState),
 }
 
 /// Scenario identity decoded from `single_mode_scenario.id`.
@@ -77,6 +82,7 @@ impl ScenarioKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScenarioReader {
     GrandLive,
+    GrandMasters,
     Trackblazer,
     Unsupported,
 }
@@ -85,6 +91,7 @@ impl ScenarioReader {
     const fn name(self) -> &'static str {
         match self {
             Self::GrandLive => "grand_live",
+            Self::GrandMasters => "grand_masters",
             Self::Trackblazer => "trackblazer",
             Self::Unsupported => "unsupported",
         }
@@ -94,10 +101,9 @@ impl ScenarioReader {
 const fn reader_for(scenario: ScenarioKind) -> ScenarioReader {
     match scenario {
         ScenarioKind::GrandLive => ScenarioReader::GrandLive,
+        ScenarioKind::GrandMasters => ScenarioReader::GrandMasters,
         ScenarioKind::Trackblazer => ScenarioReader::Trackblazer,
-        ScenarioKind::Ura | ScenarioKind::Aoharu | ScenarioKind::GrandMasters | ScenarioKind::Unknown => {
-            ScenarioReader::Unsupported
-        }
+        ScenarioKind::Ura | ScenarioKind::Aoharu | ScenarioKind::Unknown => ScenarioReader::Unsupported,
     }
 }
 
@@ -117,7 +123,7 @@ fn log_dispatch(raw_scenario_id: i32, scenario: ScenarioKind, reader: ScenarioRe
 
 /// Read scenario-specific state from `WorkSingleModeCharaData` (`chara`) and
 /// `WorkSingleModeData` (`wsmd`). `raw_scenario_id` comes from the character's
-/// `get_ScenarioId()` getter.
+/// `get_ScenarioId()` getter, `turn` from `WorkSingleModeData`'s own turn field.
 ///
 /// There is deliberately no reader fallback: a selected reader returning `None`
 /// stays `None`, and an unknown/unsupported ID never probes either reader.
@@ -125,6 +131,7 @@ pub(super) fn read_scenario_state(
     chara: *mut c_void,
     wsmd: *mut c_void,
     raw_scenario_id: i32,
+    turn: i32,
 ) -> Option<ScenarioState> {
     let scenario = ScenarioKind::from_raw(raw_scenario_id);
     let reader = reader_for(scenario);
@@ -135,6 +142,9 @@ pub(super) fn read_scenario_state(
             // SAFETY: `wsmd` is a valid non-null IL2CPP object.
             unsafe { grand_live::read_performance(wsmd) }.map(ScenarioState::GrandLive)
         }
+        // The Venus reader is a session, not a read: it needs `chara` for the
+        // scenario object and the turn to stamp what the delta produced.
+        ScenarioReader::GrandMasters => grand_masters::observe(chara, turn).map(ScenarioState::GrandMasters),
         ScenarioReader::Trackblazer => {
             // SAFETY: `chara` is a valid non-null IL2CPP object.
             unsafe { trackblazer::read_shop(chara) }.map(ScenarioState::Trackblazer)

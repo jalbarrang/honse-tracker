@@ -177,6 +177,9 @@ fn read_light_refresh_inner() -> Option<LightRefresh> {
     // WorkSingleModeCharaData, the same ones the full snapshot uses.
     unsafe {
         let scenario_id = call_i32(chara, chain.m_get_scenario_id);
+        // The turn is what stamps a scenario delta, so the refresh reads it
+        // too — one ObscuredInt field, already resolved by the chain.
+        let current_turn = read_obscured_int_field(wsmd, chain.f_total_turn_num);
         Some(LightRefresh {
             speed: call_i32(chara, chain.m_get_speed),
             stamina: call_i32(chara, chain.m_get_stamina),
@@ -186,7 +189,7 @@ fn read_light_refresh_inner() -> Option<LightRefresh> {
             hp: call_i32(chara, chain.m_get_hp),
             max_hp: call_i32(chara, chain.m_get_max_hp),
             skill_point: super::read_skill_points().unwrap_or(0),
-            scenario_state: read_scenario_state(chara, wsmd, scenario_id),
+            scenario_state: read_scenario_state(chara, wsmd, scenario_id, current_turn),
         })
     }
 }
@@ -452,7 +455,7 @@ fn read_snapshot_inner() -> Option<CareerSnapshot> {
         scenario_command_base,
         scenario_id,
         // SAFETY: `chara` is a valid non-null IL2CPP object from the resolved chain.
-        scenario_state: read_scenario_state(chara, wsmd, scenario_id),
+        scenario_state: read_scenario_state(chara, wsmd, scenario_id, current_turn),
         chara_effect_ids,
     })
 }

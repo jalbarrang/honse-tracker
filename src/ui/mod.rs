@@ -23,6 +23,7 @@ use crate::read_gate::CareerState;
 
 pub mod affordability;
 pub mod debug;
+pub mod gm;
 pub mod idle;
 pub mod keys;
 pub mod layout;
@@ -209,6 +210,15 @@ pub fn install() {
         egui::vec2(overlay::theme::GAP, 320.0),
         240.0,
         idle::draw,
+    );
+    // Same corner as the performance panel, and never at the same time: this
+    // one paints only in Grand Masters, that one only in Grand Live.
+    overlay::register_panel(
+        "gm",
+        Anchor::TopLeft,
+        egui::vec2(overlay::theme::GAP, 96.0),
+        overlay::theme::WIDTH_WIDE,
+        gm::draw,
     );
     // Below the performance panel: the planner is a thing you open, read and
     // close, so it does not need a corner of its own.

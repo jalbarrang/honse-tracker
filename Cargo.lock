@@ -516,6 +516,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gm-tokens"
+version = "0.1.0"
+source = "git+https://github.com/jalbarrang/gm-tokens?rev=2cd23249ae5a4379d4fc41ae7f5270f499f15b47#2cd23249ae5a4379d4fc41ae7f5270f499f15b47"
+dependencies = [
+ "rand",
+ "serde",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -573,6 +582,7 @@ dependencies = [
  "blake3",
  "chrono",
  "edge-sdk",
+ "gm-tokens",
  "honse-career-meta",
  "honse-services",
  "honse-telemetry",
