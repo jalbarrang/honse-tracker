@@ -40,7 +40,11 @@ pub enum ScenarioState {
     /// Grand Live / Our Grand Concert — performance points.
     GrandLive(GrandLivePerformance),
     /// Grand Masters / Legacies Immortal — the token tree and its advisories.
-    GrandMasters(GmState),
+    ///
+    /// Boxed: the replayed run is ~700 bytes (the predicted tree is arrays of
+    /// nodes), against ~100 for the other variants, and this enum travels inside
+    /// every cloned snapshot.
+    GrandMasters(Box<GmState>),
 }
 
 /// Scenario identity decoded from `single_mode_scenario.id`.
@@ -144,7 +148,9 @@ pub(super) fn read_scenario_state(
         }
         // The Venus reader is a session, not a read: it needs `chara` for the
         // scenario object and the turn to stamp what the delta produced.
-        ScenarioReader::GrandMasters => grand_masters::observe(chara, turn).map(ScenarioState::GrandMasters),
+        ScenarioReader::GrandMasters => {
+            grand_masters::observe(chara, turn).map(|state| ScenarioState::GrandMasters(Box::new(state)))
+        }
         ScenarioReader::Trackblazer => {
             // SAFETY: `chara` is a valid non-null IL2CPP object.
             unsafe { trackblazer::read_shop(chara) }.map(ScenarioState::Trackblazer)
@@ -194,7 +200,7 @@ mod tests {
         #[test]
         fn every_other_raw_id_fails_closed(raw in any::<i32>().prop_filter(
             "supported reader IDs are covered by unit tests",
-            |raw| !matches!(*raw, 3 | 4 | 5),
+            |raw| !matches!(*raw, 3..=5),
         )) {
             let scenario = ScenarioKind::from_raw(raw);
             prop_assert_eq!(reader_for(scenario), ScenarioReader::Unsupported);
