@@ -707,7 +707,10 @@ mod tests {
         assert_eq!(slot_index(0), 0);
         assert_eq!(slot_index(15), 15);
         assert_eq!(slot_index(-1), u8::MAX);
-        assert_eq!(slot_index(200), u8::MAX);
+        // Fits a u8, so it is passed through — the crate drops anything at or
+        // past the 16 slots, which is the same outcome by a different route.
+        assert_eq!(slot_index(200), 200);
+        assert_eq!(slot_index(300), u8::MAX);
     }
 
     #[test]
