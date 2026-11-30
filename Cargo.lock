@@ -518,7 +518,6 @@ dependencies = [
 [[package]]
 name = "gm-tokens"
 version = "0.1.0"
-source = "git+https://github.com/jalbarrang/gm-tokens?rev=2cd23249ae5a4379d4fc41ae7f5270f499f15b47#2cd23249ae5a4379d4fc41ae7f5270f499f15b47"
 dependencies = [
  "rand",
  "serde",

@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/career-viewer",
     "crates/edge-sdk",
+    "crates/gm-tokens",
     "crates/honse-career-meta",
     "crates/honse-services",
     "crates/honse-telemetry",
@@ -27,7 +28,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 edge-sdk = { path = "crates/edge-sdk" }
-gm-tokens = { workspace = true }
+gm-tokens = { path = "crates/gm-tokens" }
 honse-career-meta = { path = "crates/honse-career-meta" }
 honse-services = { path = "crates/honse-services" }
 hachimi_telemetry = { package = "honse-telemetry", path = "crates/honse-telemetry" }
@@ -65,9 +66,6 @@ parking_lot = "0.12"
 blake3 = "1.5"
 ureq = "2.12"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-# Pure logic, no game or UI: the Grand Master token economy. Pinned by rev so a
-# build does not follow the crate's main branch; bump it deliberately.
-gm-tokens = { git = "https://github.com/jalbarrang/gm-tokens", rev = "2cd23249ae5a4379d4fc41ae7f5270f499f15b47" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

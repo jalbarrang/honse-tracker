@@ -41,7 +41,7 @@ use std::ffi::c_void;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use gm_tokens::advisories::{self, Advisory};
-use gm_tokens::domain::{CareerPhase, FragmentSource, TrainingType};
+use gm_tokens::domain::{CareerPhase, FragmentSource, GoddessColor, TrainingType};
 use gm_tokens::events::RunEvent;
 use gm_tokens::mapper::{
     events_between, ActiveSpiritEffect, MasterData, VenusCharaInfo, VenusDataSet, VenusRaceHistory,
@@ -95,7 +95,7 @@ impl GmState {
 
     /// The burst color the tree settles on, observed first and predicted second.
     #[must_use]
-    pub fn burst_color(&self) -> Option<gm_tokens::domain::GoddessColor> {
+    pub fn burst_color(&self) -> Option<GoddessColor> {
         self.observed.burst_color().or_else(|| self.run.tree.burst_color())
     }
 

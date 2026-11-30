@@ -175,8 +175,17 @@ mod tests {
     }
 
     #[test]
+    fn grand_masters_selects_only_the_venus_reader() {
+        let scenario = ScenarioKind::from_raw(5);
+        assert_eq!(scenario, ScenarioKind::GrandMasters);
+        assert_eq!(reader_for(scenario), ScenarioReader::GrandMasters);
+        assert_ne!(reader_for(scenario), ScenarioReader::GrandLive);
+        assert_ne!(reader_for(scenario), ScenarioReader::Unsupported);
+    }
+
+    #[test]
     fn known_but_unsupported_scenarios_do_not_select_a_reader() {
-        for raw in [1, 2, 5] {
+        for raw in [1, 2] {
             assert_eq!(reader_for(ScenarioKind::from_raw(raw)), ScenarioReader::Unsupported);
         }
     }
@@ -185,12 +194,12 @@ mod tests {
         #[test]
         fn every_other_raw_id_fails_closed(raw in any::<i32>().prop_filter(
             "supported reader IDs are covered by unit tests",
-            |raw| !matches!(*raw, 3 | 4),
+            |raw| !matches!(*raw, 3 | 4 | 5),
         )) {
             let scenario = ScenarioKind::from_raw(raw);
             prop_assert_eq!(reader_for(scenario), ScenarioReader::Unsupported);
             // Null pointers prove the unsupported path does not probe either IL2CPP reader.
-            prop_assert!(read_scenario_state(std::ptr::null_mut(), std::ptr::null_mut(), raw).is_none());
+            prop_assert!(read_scenario_state(std::ptr::null_mut(), std::ptr::null_mut(), raw, 0).is_none());
         }
     }
 }
