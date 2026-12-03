@@ -17,41 +17,25 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use honse_memory::{AcquiredSkillInfo, Aptitudes};
+
 use crate::eval_data::{self, SkillGrade};
-use crate::memory_reader::AcquiredSkillInfo;
 
-/// Race aptitude grades (`RaceDefine.ProperGrade`: Null=0, G=1 … S=8).
-#[derive(Debug, Clone, Default)]
-pub struct Aptitudes {
-    pub dist_short: i32,
-    pub dist_mile: i32,
-    pub dist_middle: i32,
-    pub dist_long: i32,
-    pub style_nige: i32,
-    pub style_senko: i32,
-    pub style_sashi: i32,
-    pub style_oikomi: i32,
-    pub ground_turf: i32,
-    pub ground_dirt: i32,
-}
-
-impl Aptitudes {
-    /// Grade for a UmaTools role key, or `None` if the key is unknown.
-    fn role_grade(&self, key: &str) -> Option<i32> {
-        Some(match key {
-            "turf" => self.ground_turf,
-            "dirt" => self.ground_dirt,
-            "sprint" => self.dist_short,
-            "mile" => self.dist_mile,
-            "medium" => self.dist_middle,
-            "long" => self.dist_long,
-            "front" => self.style_nige,
-            "pace" => self.style_senko,
-            "late" => self.style_sashi,
-            "end" => self.style_oikomi,
-            _ => return None,
-        })
-    }
+/// Grade for a UmaTools role key, or `None` if the key is unknown.
+fn role_grade(apt: &Aptitudes, key: &str) -> Option<i32> {
+    Some(match key {
+        "turf" => apt.ground_turf,
+        "dirt" => apt.ground_dirt,
+        "sprint" => apt.dist_short,
+        "mile" => apt.dist_mile,
+        "medium" => apt.dist_middle,
+        "long" => apt.dist_long,
+        "front" => apt.style_nige,
+        "pace" => apt.style_senko,
+        "late" => apt.style_sashi,
+        "end" => apt.style_oikomi,
+        _ => return None,
+    })
 }
 
 /// Category a role belongs to (for compound-role grouping).
@@ -81,7 +65,7 @@ fn role_multiplier(apt: &Aptitudes, role: &str) -> f32 {
     // Best multiplier per category (index 0..3).
     let mut cat_best: [Option<f32>; 4] = [None; 4];
     for part in role.split('/') {
-        let Some(grade) = apt.role_grade(part) else {
+        let Some(grade) = role_grade(apt, part) else {
             continue;
         };
         let cat = role_category(part) as usize;

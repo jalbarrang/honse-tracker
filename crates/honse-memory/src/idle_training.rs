@@ -25,17 +25,17 @@
 //!
 //! Every other career read walks `WorkSingleModeData → HomeInfo/TurnInfo`,
 //! which is torn down and rebuilt across screen transitions — that is the
-//! use-after-free the whole lifecycle gate in `read_gate` exists to avoid.
+//! use-after-free the honse-tracker plugin's lifecycle gate (`read_gate`) exists to avoid.
 //! This walk touches none of it: one singleton, one long-lived work-data
 //! object, three plain property getters, no master-data lookup. It still runs
-//! on the Unity main thread (see `crate::idle_training`), just without needing
+//! on the Unity main thread (see the plugin's `idle_training`), just without needing
 //! a settled career.
 //!
 //! That "no master-data lookup" is load-bearing, and was learned the hard way:
 //! [`read_trainee_greeting`] lives in this file but is deliberately *not* part
 //! of [`read_idle_session`], because calling it on the arming path — a screen
 //! transition into view 6600 — took the game down. It is safe on a quiet frame,
-//! which is when `idle_training::resolve_greeting_if_safe` calls it.
+//! which is when the plugin's `idle_training::resolve_greeting_if_safe` calls it.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -66,7 +66,7 @@ const CHARA_NAME_CATEGORY: i32 = 6;
 ///
 /// The game calls this `get_CharaId`, and it returns a *card* id — 101601, not
 /// 1016. Confirmed against a live session (build 2026-09-03) and against the
-/// export in `idle_export`, whose `chara_info.card_id` carries the same shape.
+/// export in the plugin's `idle_export`, whose `chara_info.card_id` carries the same shape.
 /// `honse_career_meta::chara_id_from_card_id` takes the four leading digits
 /// when the character behind the outfit is what is wanted.
 ///

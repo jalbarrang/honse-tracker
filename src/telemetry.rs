@@ -6,11 +6,9 @@
 //! call is a cheap no-op when telemetry is disabled.
 
 use hachimi_telemetry::pb;
-
-use crate::evaluation::Aptitudes;
-use crate::memory_reader::{
-    AcquiredSkillInfo, CareerSnapshot, EvaluationInfo, GmState, GrandLivePerformance, ReservedRace, ScenarioState,
-    TrackblazerShop,
+use honse_memory::{
+    AcquiredSkillInfo, Aptitudes, CareerSnapshot, EvaluationInfo, GmState, GrandLivePerformance, ReservedRace,
+    ScenarioState, TrackblazerShop,
 };
 
 const SOURCE: &str = "training-tracker";

@@ -72,9 +72,9 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 use honse_career_meta::{Callback, CareerDocument, Source};
+use honse_memory::veterans::Veteran;
 
 use crate::compat::{Il2CppObject, MethodInfo, Sdk};
-use crate::veterans_export::Veteran;
 
 /// Whether responses are written. Set from config at init.
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -196,7 +196,7 @@ extern "C" fn on_add_trained(this: *mut Il2CppObject, array: *mut Il2CppObject, 
     call_original(&ORIG_ADD_TRAINED, this, array, method);
     // SAFETY: `array` is the `Gallop.TrainedChara[]` the game just passed us, on
     // the thread that owns it, and the original has already returned.
-    let ids = unsafe { crate::memory_reader::server_trained_chara_ids(array.cast()) };
+    let ids = unsafe { honse_memory::server_trained_chara_ids(array.cast()) };
     resolve(ids);
 }
 
@@ -205,7 +205,7 @@ extern "C" fn on_add_trained(this: *mut Il2CppObject, array: *mut Il2CppObject, 
 extern "C" fn on_update_trained(this: *mut Il2CppObject, chara: *mut Il2CppObject, method: *const MethodInfo) {
     call_original(&ORIG_UPDATE_TRAINED, this, chara, method);
     // SAFETY: as in `on_add_trained`.
-    let ids = unsafe { crate::memory_reader::server_trained_chara_id(chara.cast()) }
+    let ids = unsafe { honse_memory::server_trained_chara_id(chara.cast()) }
         .into_iter()
         .collect();
     resolve(ids);
@@ -285,7 +285,7 @@ fn resolve(ids: Vec<i32>) {
         hlog_info!(target: "training-tracker", "Idle export: {} new veteran(s) with no run waiting", ids.len());
         return;
     };
-    let veterans = crate::memory_reader::read_veterans_by_id(&ids);
+    let veterans = honse_memory::read_veterans_by_id(&ids);
     finish_with_vet(document, &veterans, &format!("new veteran ids {ids:?}"));
 }
 
@@ -303,7 +303,7 @@ extern "C" fn resolve_from_roster_cb() {
     let Some(document) = PENDING.lock().take() else {
         return;
     };
-    let veterans = crate::memory_reader::read_veterans();
+    let veterans = honse_memory::read_veterans();
     finish_with_vet(document, &veterans, "roster");
 }
 
@@ -663,7 +663,7 @@ fn closure_method_addr(parent: *mut c_void, method: &str) -> Option<*mut c_void>
 #[cfg(test)]
 mod tests {
     use super::{resolve_override, RunFacts};
-    use crate::veterans_export::{RaceResult, Skill, SupportCard, Veteran};
+    use honse_memory::veterans::{RaceResult, Skill, SupportCard, Veteran};
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
 

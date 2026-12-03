@@ -1,6 +1,6 @@
 //! Which songs *you* intend to buy, persisted across sessions.
 //!
-//! [`crate::song_catalog`] knows what every song costs and what uma.guide would
+//! [`honse_memory::song_catalog`] knows what every song costs and what uma.guide would
 //! take. This module knows what you decided, which is only ever a set of
 //! overrides on top of that.
 //!
@@ -21,9 +21,8 @@
 
 use std::collections::BTreeMap;
 
+use honse_memory::song_catalog::{self, TokenVector};
 use serde::{Deserialize, Serialize};
-
-use crate::song_catalog::{self, TokenVector};
 
 /// On-disk shape. Only explicit choices are stored.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

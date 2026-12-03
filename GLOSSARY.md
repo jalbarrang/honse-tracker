@@ -176,7 +176,7 @@ that are mid-change.
 
 **Light refresh** — a narrow exception to that: on shop screens, re-read only
 the five stats, energy, and the scenario state, because a purchase moves those
-and nothing else. (`memory_reader/snapshot.rs`)
+and nothing else. (`crates/honse-memory/src/snapshot.rs`)
 
 **Settled turn** — a turn that has finished changing: the command view is
 rebuilt and actionable. The only moment a full career read is allowed, and the

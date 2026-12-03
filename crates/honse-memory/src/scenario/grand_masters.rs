@@ -203,7 +203,7 @@ impl Tracker {
 static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(|| Mutex::new(Tracker::new()));
 
 /// Forget the run: a new career starts with an empty log and no baseline.
-pub(crate) fn reset() {
+pub fn reset() {
     *TRACKER.lock().unwrap_or_else(PoisonError::into_inner) = Tracker::new();
 }
 

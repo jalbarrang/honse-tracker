@@ -578,6 +578,15 @@ pub(super) unsafe fn read_obscured_long(obj: *mut c_void, name: &str) -> i64 {
     hidden ^ key
 }
 
+/// The value a CodeStage `ObscuredBool` decodes to when it is `false`.
+///
+/// `ObscuredBool` is the odd one out: it does not store 0 and 1 XORed with a
+/// key, it stores one of two sentinels, and its key is a single `byte` keying
+/// an `int`. Decoding it like the others — widening the key to 32 bits and
+/// testing the result against zero — reads *every* such field as the same
+/// value regardless of the truth, which is how it was decoded until 0.5.
+pub const OBSCURED_FALSE: i32 = 0xB5;
+
 /// Read a CodeStage `ObscuredBool` field by name.
 ///
 /// Layout is a `byte currentCryptoKey` then, at the next 4-byte boundary, an
@@ -598,7 +607,7 @@ pub(super) unsafe fn read_obscured_bool(obj: *mut c_void, name: &str) -> bool {
     }
     let key = i32::from(buf[0]);
     let hidden = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
-    (hidden ^ key) != crate::il2cpp_json::OBSCURED_FALSE
+    (hidden ^ key) != OBSCURED_FALSE
 }
 
 /// Read a CodeStage `ObscuredString` field by name, decrypted. `""` when the

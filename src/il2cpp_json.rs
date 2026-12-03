@@ -35,6 +35,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::sync::OnceLock;
 
 use honse_career_meta::Unreadable;
+use honse_memory::OBSCURED_FALSE;
 use serde_json::{Map, Number, Value};
 
 use crate::compat::Sdk;
@@ -391,15 +392,6 @@ unsafe fn value_type(addr: *mut c_void, ftype: *mut c_void, walk: &mut Walk) -> 
     // SAFETY: `addr` is the struct's inline storage.
     unsafe { fields(addr, klass, walk) }
 }
-
-/// The value a CodeStage `ObscuredBool` decodes to when it is `false`.
-///
-/// `ObscuredBool` is the odd one out: it does not store 0 and 1 XORed with a
-/// key, it stores one of two sentinels, and its key is a single `byte` keying
-/// an `int`. Decoding it like the others — widening the key to 32 bits and
-/// testing the result against zero — reads *every* such field as the same
-/// value regardless of the truth, which is how it was decoded until 0.5.
-pub(crate) const OBSCURED_FALSE: i32 = 0xB5;
 
 /// Decrypt a CodeStage `Obscured*` wrapper by finding its two fields by name.
 ///

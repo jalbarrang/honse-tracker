@@ -23,10 +23,10 @@
 
 use gm_tokens::domain::{CareerPhase, GoddessColor};
 
+use honse_memory::{GmState, ScenarioState};
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
-use crate::memory_reader::{GmState, ScenarioState};
 
 /// Advisories printed before the panel counts the rest. The guide's list is
 /// short, but it is not fixed-length.

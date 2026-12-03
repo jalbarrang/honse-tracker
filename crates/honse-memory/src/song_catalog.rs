@@ -12,7 +12,7 @@
 //! cost. That only works from a catalogue known ahead of time.
 //!
 //! The trade is that this can drift from the game. Costs for songs actually on
-//! the tree are read live in `memory_reader::scenario::grand_live`; when the
+//! the tree are read live in `scenario::grand_live`; when the
 //! planner grows the ability to mark songs owned, cross-checking the two is the
 //! natural way to catch drift.
 //!

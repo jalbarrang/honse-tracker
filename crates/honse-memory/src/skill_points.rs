@@ -1,4 +1,4 @@
-//! Skill-point memory reader shared by the career overlay and telemetry.
+//! Skill-point memory reader.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -49,7 +49,10 @@ fn try_resolve() -> Result<Resolved, &'static str> {
 
 /// Read the balance off a chara the caller has already resolved — which is how
 /// an Independent Training career is read, since it is not the active one.
-pub(crate) fn read_skill_points_of(chara: *mut c_void) -> Option<i32> {
+// Safe signature carried over from the plugin, where this was crate-internal:
+// the caller vouches for `chara`, as the SAFETY comment below says.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub fn read_skill_points_of(chara: *mut c_void) -> Option<i32> {
     let resolved = ensure_resolved()?;
     // SAFETY: The field pointer was resolved from WorkSingleModeCharaData and
     // the caller vouches for the object.
@@ -57,7 +60,7 @@ pub(crate) fn read_skill_points_of(chara: *mut c_void) -> Option<i32> {
 }
 
 /// Read the current career skill-point balance from the active character.
-pub(crate) fn read_skill_points() -> Option<i32> {
+pub fn read_skill_points() -> Option<i32> {
     let resolved = ensure_resolved()?;
     let chara = get_chara_ptr()?;
     // SAFETY: The field pointer was resolved from WorkSingleModeCharaData and

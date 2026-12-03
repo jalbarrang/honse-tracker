@@ -18,11 +18,10 @@
 //! a denominator — the same "unknown is not zero" rule the training panel uses
 //! for failure rates.
 
+use honse_memory::{song_catalog, GrandLivePerformance, NextSongStatus, ScenarioState};
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
-use crate::memory_reader::{GrandLivePerformance, NextSongStatus, ScenarioState};
-use crate::song_catalog;
 use crate::song_plan::Scope;
 
 /// Draw the panel. `Painted::Nothing` whenever this is not a Grand Live run with

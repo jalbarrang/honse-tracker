@@ -13,7 +13,21 @@ use super::il2cpp::{
     read_obscured_int_field,
 };
 use super::scenario::{read_scenario_state, ScenarioState};
-use crate::evaluation::Aptitudes;
+
+/// Race aptitude grades (`RaceDefine.ProperGrade`: Null=0, G=1 … S=8).
+#[derive(Debug, Clone, Default)]
+pub struct Aptitudes {
+    pub dist_short: i32,
+    pub dist_mile: i32,
+    pub dist_middle: i32,
+    pub dist_long: i32,
+    pub style_nige: i32,
+    pub style_senko: i32,
+    pub style_sashi: i32,
+    pub style_oikomi: i32,
+    pub ground_turf: i32,
+    pub ground_dirt: i32,
+}
 
 /// Snapshot of career state read from game memory.
 #[derive(Debug, Clone, Default)]
@@ -61,7 +75,8 @@ pub struct CareerSnapshot {
     /// Card rarity / star (1–5); drives the unique-skill bonus multiplier.
     pub star: i32,
 
-    /// Self-computed overall evaluation estimate (Rating). Filled by career_poll.
+    /// Self-computed overall evaluation estimate (Rating). Not read from
+    /// memory: [`read_snapshot`] leaves it `None` for the caller to fill.
     /// Mapped to a rank-badge label via `honse_career_meta::rank_label`.
     pub evaluation_value: Option<i32>,
 
@@ -445,7 +460,7 @@ fn read_snapshot_inner() -> Option<CareerSnapshot> {
         stat_caps,
         aptitudes,
         star,
-        // Filled by career_poll (self-computed via crate::evaluation).
+        // Not in memory; the caller computes it.
         evaluation_value: None,
         failure_rates,
         stat_gains,

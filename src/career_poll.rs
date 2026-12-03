@@ -12,11 +12,11 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hachimi_telemetry::{pb, Message};
+use honse_memory::{EvaluationInfo, FiredEvent};
 
 use crate::compat::Sdk;
 
 use crate::deck_bonuses;
-use crate::memory_reader::{self, EvaluationInfo, FiredEvent};
 use crate::read_gate::{ApplyEvent, CareerEvent, CareerState};
 
 /// Equipped `(deck slot, support_card_id)` pairs from the previous capture.
@@ -234,7 +234,7 @@ extern "C" fn refresh_scenario_cb() {
     // Re-check on the main thread: the screen can change between scheduling
     // and running, and this is the check that actually protects the read.
     if scenario_refresh_screen() && !SHUTTING_DOWN.load(AtomicOrdering::Acquire) {
-        match memory_reader::read_light_refresh() {
+        match honse_memory::read_light_refresh() {
             Some(refresh) => crate::ui::patch_light(&refresh),
             None => crate::ui::clear_refresh_live(),
         }
@@ -403,31 +403,31 @@ fn career_inactive() {
 fn capture_settled_turn_inner() {
     // Lazy, idempotent chain resolution — first capture pays the one-time
     // resolve; DLL load performs no career-state reads at all.
-    if !memory_reader::ensure_resolved() {
+    if !honse_memory::ensure_resolved() {
         return; // game runtime not ready; the next settled edge retries
     }
 
-    let Some(chara) = memory_reader::get_chara_ptr() else {
+    let Some(chara) = honse_memory::get_chara_ptr() else {
         // No active career (`IsPlaying` false or Character not built).
         career_inactive();
         return;
     };
 
-    let mut snapshot = memory_reader::read_snapshot();
+    let mut snapshot = honse_memory::read_snapshot();
     let is_playing = snapshot.as_ref().is_some_and(|s| s.is_playing);
     if !is_playing {
         career_inactive();
         return;
     }
 
-    let skills = memory_reader::read_acquired_skills();
-    let evaluations = memory_reader::read_evaluations();
-    let skill_points = memory_reader::read_skill_points();
+    let skills = honse_memory::read_acquired_skills();
+    let evaluations = honse_memory::read_evaluations();
+    let skill_points = honse_memory::read_skill_points();
 
     // Equipped support-card ids: re-read every capture (pure ObscuredInt field
     // reads, no Convert). Cheap, and avoids stale deck mapping when the game
     // keeps SingleMode "playing" across a career -> new-career transition.
-    let support_ids = memory_reader::read_equipped_support_ids();
+    let support_ids = honse_memory::read_equipped_support_ids();
     // Deck change (new career / reshuffled deck) invalidates per-career progress,
     // the once-per-career deck-bonus capture, and the capture epoch. Require both
     // decks non-empty so a transient empty read can't wipe progress mid-career.
@@ -441,7 +441,7 @@ fn capture_settled_turn_inner() {
         EVAL_DIAG_LOGGED.store(false, AtomicOrdering::Relaxed);
     }
     // Fired-event history: re-read each capture (read-only; grows over the career).
-    let fired_events = memory_reader::read_fired_events();
+    let fired_events = honse_memory::read_fired_events();
     // Accumulate observed events into per-career progress (auto counter).
     crate::bond_progress::observe(&support_ids, &fired_events);
     deck_bonuses::try_capture(chara);
@@ -458,7 +458,7 @@ fn capture_settled_turn_inner() {
     log_career_diagnostic(&evaluations, &support_ids, &fired_events);
 
     // Player-reserved races (the in-game agenda) are read for telemetry only.
-    let reserved_races = memory_reader::read_reserved_races();
+    let reserved_races = honse_memory::read_reserved_races();
 
     // Remember the deck before publishing so a telemetry failure cannot prevent
     // deck-change detection on the next capture.
@@ -562,7 +562,7 @@ pub(crate) fn diag_settle_edge(
     let state = lifecycle_state();
     let permitted = crate::read_gate::reads_permitted(state);
     let turn = if try_read_turn && permitted {
-        memory_reader::diag_read_current_turn()
+        honse_memory::diag_read_current_turn()
     } else {
         None
     };
@@ -588,8 +588,8 @@ pub(crate) fn diag_settle_edge(
 pub(crate) fn reset_career_state() {
     EVAL_DIAG_LOGGED.store(false, AtomicOrdering::Relaxed);
     crate::bond_progress::clear();
-    memory_reader::reset_next_song_observer();
-    memory_reader::reset_grand_masters();
+    honse_memory::reset_next_song_observer();
+    honse_memory::reset_grand_masters();
     deck_bonuses::clear();
     if let Ok(mut guard) = PREV_SUPPORT_IDS.lock() {
         guard.clear();
@@ -622,7 +622,7 @@ fn log_career_diagnostic(evaluations: &[EvaluationInfo], support_ids: &[(i32, i3
     }
     // Probe the master evaluation table to learn target_id -> chara_id mapping.
     let target_ids: Vec<i32> = evaluations.iter().map(|e| e.target_id).collect();
-    memory_reader::probe_eval_master(&target_ids);
+    honse_memory::probe_eval_master(&target_ids);
 
     // Fired-event history sample (to compare ids against catalog chain keys).
     let ev_ids: std::collections::HashSet<i32> = fired.iter().map(|e| e.event_id).collect();

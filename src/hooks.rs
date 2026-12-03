@@ -1,6 +1,6 @@
 //! Host lifecycle subscription.
 //!
-//! The plugin reads career state directly from game memory (see `memory_reader`),
+//! The plugin reads career state directly from game memory (see the `honse-memory` crate),
 //! driven entirely by passive game edges. Hooks advance one career lifecycle;
 //! the per-frame pump schedules held captures only in `CommandSelectActive`.
 //! We subscribe to frame (atomic pump), view-change (unsafe classification), and

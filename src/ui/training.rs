@@ -19,10 +19,10 @@
 //! a lie that reads as "safe to train", which is the exact opposite of what the
 //! panel is for.
 
+use honse_memory::CareerSnapshot;
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
-use crate::memory_reader::CareerSnapshot;
 
 /// Facility order, shared by every `[_; 5]` on the snapshot.
 const FACILITIES: [(&str, &str); 5] = [

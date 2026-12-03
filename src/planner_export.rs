@@ -12,8 +12,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use honse_memory::{PlannerBasics, SkillTip};
+
 use crate::compat::Sdk;
-use crate::memory_reader::{PlannerBasics, SkillTip};
 
 /// The wire format version this writes. Bump only alongside torena-hub.
 const VERSION: u8 = 1;
@@ -180,7 +181,7 @@ fn mood_from_motivation(motivation: i32) -> i32 {
 /// the honest guess rather than a reading. It only affects which skills the
 /// planner highlights, and the aptitudes it is derived from are sent alongside
 /// it, so a user who disagrees can change it in one click.
-fn strategy_from_aptitudes(apt: &crate::evaluation::Aptitudes) -> i32 {
+fn strategy_from_aptitudes(apt: &honse_memory::Aptitudes) -> i32 {
     // Front Runner, Pace Chaser, Late Surger, End Closer — the planner's own
     // order, which is also the game's.
     let styles = [
@@ -217,12 +218,10 @@ pub fn request() {
 /// `WorkSingleModeCharaData` is touched — career-lifetime work data, not
 /// per-screen UI objects.
 extern "C" fn export_cb() {
-    let chara = crate::memory_reader::get_skills_chara_ptr();
-    let basics = crate::memory_reader::read_planner_basics();
-    let skills = chara
-        .map(crate::memory_reader::read_acquired_skill_ids)
-        .unwrap_or_default();
-    let tips = crate::memory_reader::read_skill_tips();
+    let chara = honse_memory::get_skills_chara_ptr();
+    let basics = honse_memory::read_planner_basics();
+    let skills = chara.map(honse_memory::read_acquired_skill_ids).unwrap_or_default();
+    let tips = honse_memory::read_skill_tips();
 
     std::thread::spawn(move || {
         finish(basics.as_ref(), skills, tips.as_deref());
@@ -320,7 +319,7 @@ impl BitWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evaluation::Aptitudes;
+    use honse_memory::Aptitudes;
 
     fn session() -> PlannerExport {
         PlannerExport {

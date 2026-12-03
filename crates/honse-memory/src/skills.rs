@@ -34,6 +34,9 @@ pub fn read_acquired_skill_list() -> Option<(*mut c_void, i32)> {
 /// already had take the game down on a screen that was still settling (see
 /// `idle_training`). The planner only needs ids, so this reads
 /// `_masterId` off each element and calls nothing.
+// Safe signature carried over from the plugin, where this was crate-internal:
+// the caller vouches for `chara`, as the SAFETY comment below says.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn read_acquired_skill_ids(chara: *mut c_void) -> Vec<i32> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `chara` is a live WorkSingleModeCharaData; both reads yield

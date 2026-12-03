@@ -19,7 +19,7 @@
 //!
 //! Only field reads and `List<T>.get_Item`. Nothing here can mutate account
 //! state the way `ConvertWorkSupportCardData` does (see
-//! [`super::support_deck`]) — an export must not be able to cost someone their
+//! `support_deck`) — an export must not be able to cost someone their
 //! save.
 //!
 //! # Thread contract
@@ -31,14 +31,17 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 
 use crate::compat::Sdk;
-use crate::veterans_export::{
-    Factor, FactorExtend, RaceResult, Skill, SuccessionChara, SupportCard, Veteran, SELF_POSITION,
-};
 
 use super::il2cpp::{
     call_obj_with_i32, dict_values, read_i32_field_any, read_il2cpp_string, read_list_field, read_obj_array,
     read_obscured_bool, read_obscured_int, read_obscured_int_array, read_obscured_long, read_obscured_string,
     read_ref_field,
+};
+
+mod schema;
+
+pub use schema::{
+    jst_timestamp, Factor, FactorExtend, RaceResult, Skill, SuccessionChara, SupportCard, Veteran, SELF_POSITION,
 };
 
 /// Every veteran on the account, or an empty list with the reason in the log.
@@ -415,9 +418,7 @@ unsafe fn factor_extends(position_id: i32, array: *mut c_void) -> Vec<FactorExte
                 base_factor_id,
                 // SAFETY: named fields on a live UpgradeHistory.
                 factor_id: unsafe { read_obscured_int(history, "factorId") },
-                register_time: crate::veterans_export::jst_timestamp(unsafe {
-                    read_obscured_long(history, "upgradeDate")
-                }),
+                register_time: jst_timestamp(unsafe { read_obscured_long(history, "upgradeDate") }),
             });
         }
     }

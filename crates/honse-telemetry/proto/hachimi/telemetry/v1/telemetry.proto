@@ -30,7 +30,7 @@ message SettledTurn {
 
 // ---------------------------------------------------------------------------
 // Career snapshot (training-tracker; nested in SettledTurn after migration)
-// Mirrors src/memory_reader/snapshot.rs::CareerSnapshot
+// Mirrors crates/honse-memory/src/snapshot.rs::CareerSnapshot
 // ---------------------------------------------------------------------------
 
 message Aptitudes {

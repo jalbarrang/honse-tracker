@@ -66,7 +66,7 @@ URA, TeamRace, Live, Free, Venus
 It also shows `WorkSingleModeCharaData._scenarioId` plus
 `get_ScenarioId()`, and separate work objects/accessors for `ScenarioLive` and
 `WorkScenarioFree`. The tracker resolves the character getter directly in
-`src/memory_reader/chain.rs`; it does not read `_scenarioIdList`.
+`crates/honse-memory/src/chain.rs`; it does not read `_scenarioIdList`.
 
 ### Runtime
 

@@ -30,12 +30,13 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use honse_memory::IdleSession;
+
 use crate::compat::Sdk;
-use crate::memory_reader::{self, IdleSession};
 use crate::read_gate::CareerState;
 
 /// Re-exported so a consumer of the countdown has one place to import from.
-pub use crate::memory_reader::{IdleState, TraineeGreeting};
+pub use honse_memory::{IdleState, TraineeGreeting};
 
 /// How often the game's session is re-read. Only affects how fast a new or
 /// cancelled session is noticed — never how late the notification is.
@@ -196,7 +197,7 @@ extern "C" fn poll_cb() {
     let now = now_secs();
     fire_if_due(now);
 
-    let session = memory_reader::read_idle_session();
+    let session = honse_memory::read_idle_session();
     *LAST_SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = session;
 
     // The lock covers the watch and nothing else. Everything the arming does
@@ -269,7 +270,7 @@ fn resolve_greeting_if_safe() {
         return;
     };
 
-    let greeting = memory_reader::read_trainee_greeting(chara);
+    let greeting = honse_memory::read_trainee_greeting(chara);
     match &greeting {
         Some(g) => hlog_info!(target: "training-tracker", "Trainee will say: {}", g.line),
         None => hlog_info!(target: "training-tracker", "No line for chara {chara}; using the default"),

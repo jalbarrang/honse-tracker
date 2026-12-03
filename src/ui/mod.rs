@@ -16,9 +16,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use honse_memory::{CareerSnapshot, LightRefresh};
 use honse_services::overlay::{self, Anchor};
 
-use crate::memory_reader::{CareerSnapshot, LightRefresh};
 use crate::read_gate::CareerState;
 
 pub mod affordability;
@@ -257,7 +257,7 @@ pub fn install() {
 #[must_use]
 pub fn owned_songs() -> crate::song_plan::Owned {
     with_snapshot(|snapshot| match &snapshot.scenario_state {
-        Some(crate::memory_reader::ScenarioState::GrandLive(perf)) => {
+        Some(honse_memory::ScenarioState::GrandLive(perf)) => {
             crate::song_plan::owned_from(perf.owned.iter().filter_map(|s| s.name.as_deref()))
         }
         _ => crate::song_plan::Owned::default(),

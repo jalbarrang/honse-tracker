@@ -10,8 +10,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
+use honse_memory::FiredEvent;
+
 use crate::gametora_data;
-use crate::memory_reader::FiredEvent;
 
 #[derive(Default)]
 struct Progress {

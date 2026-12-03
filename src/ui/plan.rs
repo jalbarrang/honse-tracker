@@ -27,11 +27,11 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
+use honse_memory::song_catalog::{self, Song};
+use honse_memory::ScenarioState;
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot};
-use crate::memory_reader::ScenarioState;
-use crate::song_catalog::{self, Song};
 use crate::song_plan::{self, Scope};
 
 static OPEN: AtomicBool = AtomicBool::new(false);

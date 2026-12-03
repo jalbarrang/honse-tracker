@@ -5,6 +5,7 @@ members = [
     "crates/edge-sdk",
     "crates/gm-tokens",
     "crates/honse-career-meta",
+    "crates/honse-memory",
     "crates/honse-services",
     "crates/honse-telemetry",
 ]
@@ -30,6 +31,7 @@ crate-type = ["cdylib", "rlib"]
 edge-sdk = { path = "crates/edge-sdk" }
 gm-tokens = { path = "crates/gm-tokens" }
 honse-career-meta = { path = "crates/honse-career-meta" }
+honse-memory = { path = "crates/honse-memory" }
 honse-services = { path = "crates/honse-services" }
 hachimi_telemetry = { package = "honse-telemetry", path = "crates/honse-telemetry" }
 log = { workspace = true }

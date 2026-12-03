@@ -20,10 +20,10 @@
 //! second, so a purchase shows up immediately. `refreshed_face` reports that as
 //! `Live`.
 
+use honse_memory::{GrandLivePerformance, GrandLiveSquare, PerformanceTokens, ScenarioState};
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
-use crate::memory_reader::{GrandLivePerformance, GrandLiveSquare, PerformanceTokens, ScenarioState};
 
 /// Squares listed before the panel gives up and says how many more there are.
 /// The tree can offer more than fits a readable panel.

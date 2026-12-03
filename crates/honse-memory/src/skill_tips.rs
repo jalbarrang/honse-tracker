@@ -6,7 +6,7 @@
 //! - A hint names a skill *group* and rarity, never a skill id.
 //!   `WorkSingleModeCharaData._skillTipsList` holds
 //!   `SkillTips { GroupId, Rarity, Level }`; mapping that onto ids is
-//!   [`crate::gametora_data::hinted_skills`].
+//!   the honse-tracker plugin's `gametora_data::hinted_skills`.
 //! - Those three are `ObscuredInt`. `get_GroupId()` hands back the struct,
 //!   whose first word is the crypto key, so only [`read_obscured_int`] gets
 //!   the number.

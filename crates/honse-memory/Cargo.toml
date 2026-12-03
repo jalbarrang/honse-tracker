@@ -1,0 +1,25 @@
+[package]
+name = "honse-memory"
+version = "0.6.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Game-memory readers (IL2CPP singleton walks) shared by Hachimi-Edge plugins"
+
+[lib]
+name = "honse_memory"
+
+[dependencies]
+edge-sdk = { path = "../edge-sdk" }
+gm-tokens = { path = "../gm-tokens" }
+honse-career-meta = { path = "../honse-career-meta" }
+chrono = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -482,12 +482,12 @@ fn skills_by_group() -> &'static HashMap<(i64, i64), Vec<i64>> {
 /// Empty when the catalogue is unavailable — indistinguishable here from a
 /// career with no hints, so callers that care have to check.
 #[must_use]
-pub fn hinted_skills(tips: &[crate::memory_reader::SkillTip]) -> Vec<(i32, u8)> {
+pub fn hinted_skills(tips: &[honse_memory::SkillTip]) -> Vec<(i32, u8)> {
     hinted_from_index(tips, skills_by_group())
 }
 
 /// The pure half, so the mapping is testable without a catalogue on disk.
-fn hinted_from_index(tips: &[crate::memory_reader::SkillTip], index: &HashMap<(i64, i64), Vec<i64>>) -> Vec<(i32, u8)> {
+fn hinted_from_index(tips: &[honse_memory::SkillTip], index: &HashMap<(i64, i64), Vec<i64>>) -> Vec<(i32, u8)> {
     // Highest level wins where two hints reach the same skill: the game charges
     // the best discount it has, and so should the plan.
     let mut best: HashMap<i64, u8> = HashMap::new();
@@ -824,8 +824,8 @@ mod tests {
         assert!(recovery_entry(&non, &[1].into_iter().collect()).is_none());
     }
 
-    fn tip(group_id: i32, rarity: i32, level: i32) -> crate::memory_reader::SkillTip {
-        crate::memory_reader::SkillTip {
+    fn tip(group_id: i32, rarity: i32, level: i32) -> honse_memory::SkillTip {
+        honse_memory::SkillTip {
             group_id,
             rarity,
             level,

@@ -456,7 +456,7 @@ pub fn dump_skill_classes() {
 
     // Phase 2: Introspect the actual AcquiredSkill class from a live list element
     hlog_info!("\n=== LIVE ACQUIRED SKILL INTROSPECTION ===");
-    if let Some((list_ptr, count)) = crate::memory_reader::read_acquired_skill_list() {
+    if let Some((list_ptr, count)) = honse_memory::read_acquired_skill_list() {
         hlog_info!("_acquiredSkillList: {} items (list={:?})", count, list_ptr);
 
         if count > 0 {

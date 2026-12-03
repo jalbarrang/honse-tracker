@@ -545,6 +545,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "honse-memory"
+version = "0.6.0"
+dependencies = [
+ "chrono",
+ "edge-sdk",
+ "gm-tokens",
+ "honse-career-meta",
+ "log",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "honse-services"
 version = "0.6.0"
 dependencies = [
@@ -583,6 +597,7 @@ dependencies = [
  "edge-sdk",
  "gm-tokens",
  "honse-career-meta",
+ "honse-memory",
  "honse-services",
  "honse-telemetry",
  "log",

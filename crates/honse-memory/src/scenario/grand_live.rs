@@ -179,7 +179,7 @@ fn tokens_from_getter(mut get: impl FnMut(i32) -> i32) -> PerformanceTokens {
 ///
 /// # Safety
 /// `wsmd` must be a valid non-null `WorkSingleModeData` IL2CPP object pointer.
-pub(in crate::memory_reader) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerformance> {
+pub(crate) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerformance> {
     unsafe {
         let m_get_live = resolve_obj_method(wsmd, "get_ScenarioLive", 0)?;
         let live = call_obj(wsmd, m_get_live);
@@ -466,7 +466,7 @@ static NEXT_SONG_OBSERVER: Mutex<NextSongObserver> = Mutex::new(NextSongObserver
     progress: Progress::Unknown,
 });
 
-pub(crate) fn reset_next_song_observer() {
+pub fn reset_next_song_observer() {
     if let Ok(mut observer) = NEXT_SONG_OBSERVER.lock() {
         *observer = NextSongObserver::default();
     }

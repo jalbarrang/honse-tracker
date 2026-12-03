@@ -185,7 +185,7 @@ fn try_resolve() -> Result<ResolvedChain, &'static str> {
 /// no career state is read — so any main-thread reader that needs the chain
 /// may call it, and the first one to do so pays for it. DLL load resolves
 /// nothing.
-pub(crate) fn ensure_resolved() -> bool {
+pub fn ensure_resolved() -> bool {
     if CHAIN.get().is_some() {
         return true;
     }
@@ -213,7 +213,7 @@ pub(crate) fn ensure_resolved() -> bool {
 ///
 /// Returns `None` when the chain cannot resolve yet (game runtime not up) or
 /// when no career is active (`get_IsPlaying` false).
-pub(crate) fn diag_read_current_turn() -> Option<i32> {
+pub fn diag_read_current_turn() -> Option<i32> {
     if !ensure_resolved() {
         return None;
     }
