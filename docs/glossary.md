@@ -51,7 +51,7 @@ Stored per deck, read as `(year, program_id)` pairs.
 
 **Scenario** — the ruleset a career runs under: URA, Aoharu, Grand Live,
 Trackblazer, Grandmasters. Dispatch uses the raw `id` from master data, and IDs
-3 and 4 are swapped relative to release order. See `docs/scenario-ids.md`.
+3 and 4 are swapped relative to release order. See `scenario-ids.md`.
 
 **Grand Live** — scenario id 3, "Brighter Together: Our Grand Concert". The one
 with performance tokens and songs. The game calls the scenario *Grand Concert*

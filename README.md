@@ -201,7 +201,11 @@ cargo fmt --check
 `--workspace` matters: a root package shadows it, so the bare forms check only
 the root crate and skip everything under `crates/`.
 
-`GLOSSARY.md` explains the terms — the game's, the host's and ours.
+`docs/glossary.md` explains the terms — the game's, the host's and ours.
+`docs/README.md` indexes everything else that is written down.
+
+Rust sources carry no comments; `cargo run -p comment-lint -- .` reports any that
+are added. See `docs/comment-free-rust.md`.
 
 ## Known rough edges
 
