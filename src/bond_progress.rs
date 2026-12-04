@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use honse_memory::FiredEvent;
 
-use crate::gametora_data;
+use crate::master_data;
 
 #[derive(Default)]
 struct Progress {
@@ -36,11 +36,8 @@ pub fn observe(deck: &[(i32, i32)], fired: &[FiredEvent]) {
             if sid <= 0 {
                 continue;
             }
-            let matches = gametora_data::chain_event_keys(sid).iter().any(|(eid, stid)| {
-                (*eid != 0 && *eid as i32 == e.event_id) || (*stid != 0 && *stid as i32 == e.story_id)
-            });
-            if matches {
-                let max = gametora_data::max_chain_steps(sid).unwrap_or(0);
+            if master_data::chain_story_ids(sid).contains(&i64::from(e.story_id)) {
+                let max = master_data::max_chain_steps(sid);
                 let c = p.count.entry(sid).or_insert(0);
                 *c = (*c + 1).min(max);
                 break;

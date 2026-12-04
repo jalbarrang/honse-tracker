@@ -237,6 +237,10 @@ Singleton<MasterDataManager>
 Reading it live rather than shipping a copy means the text follows the player's
 client, including a language the plugin has never heard of.
 
+The runtime manager is for single lookups. The bulk static tables — a support
+card's event chain and the skills behind a hint group — come from the client's
+`master.mdb` file, described in [master-data.md](master-data.md).
+
 **`MasterString.Category` has no literal values in the metadata dump.** A
 caller either knows the integer (query `master.mdb`, whose `category` column
 stores the same number) or discovers it. Category 469 is the Independent

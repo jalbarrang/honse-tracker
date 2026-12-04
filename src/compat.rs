@@ -187,11 +187,6 @@ impl Sdk {
     }
 
     #[must_use]
-    pub fn gametora_data_dir(&self) -> Option<std::path::PathBuf> {
-        honse_services::gametora_data_dir()
-    }
-
-    #[must_use]
     pub fn view_name(&self, view_id: i32) -> Option<&'static str> {
         honse_services::view_name(view_id)
     }

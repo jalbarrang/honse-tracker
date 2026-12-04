@@ -115,7 +115,7 @@ pub fn from_career(basics: &PlannerBasics, obtained_skills: Vec<i32>, tips: &[Sk
         mood: mood_from_motivation(basics.motivation),
         budget: basics.skill_point,
         fast_learner: obtained_skills.contains(&FAST_LEARNER_SKILL_ID),
-        candidate_skills: crate::gametora_data::hinted_skills(tips)
+        candidate_skills: crate::master_data::hinted_skills(tips)
             .into_iter()
             .map(|(skill_id, hint_level)| Candidate { skill_id, hint_level })
             .collect(),
@@ -184,9 +184,9 @@ fn finish(basics: Option<&PlannerBasics>, skills: Vec<i32>, tips: Option<&[Skill
         Some(tips) if !tips.is_empty() && export.candidate_skills.is_empty() => {
             hlog_warn!(
                 target: "training-tracker",
-                "Skill planner: {} hint(s) read but none matched the skill catalogue (gametora data available: {})",
+                "Skill planner: {} hint(s) read but none matched the skill catalogue (master data available: {})",
                 tips.len(),
-                crate::gametora_data::is_available()
+                crate::master_data::is_available()
             );
             true
         }

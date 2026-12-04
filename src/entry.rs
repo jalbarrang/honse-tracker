@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use edge_sdk::declare_plugin;
 
 use crate::compat::Sdk;
-use crate::{apply_hooks, command_hooks, gametora_data, hooks, race_cutin};
+use crate::{apply_hooks, command_hooks, hooks, master_data, race_cutin};
 
 declare_plugin! {
     fn init() -> bool {
@@ -63,12 +63,12 @@ fn plugin_init() -> bool {
     honse_services::register_on_game_ready(on_game_initialized, std::ptr::null_mut());
 
     std::thread::spawn(|| {
-        if gametora_data::is_available() {
-            hlog_info!(target: "training-tracker", "GameTora catalog ready");
+        if master_data::is_available() {
+            hlog_info!(target: "training-tracker", "Master data ready");
         } else {
             hlog_warn!(
                 target: "training-tracker",
-                "GameTora catalog unavailable (no cache yet)"
+                "Master data unavailable (master.mdb not found)"
             );
         }
     });

@@ -437,7 +437,6 @@ fn log_career_diagnostic(evaluations: &[EvaluationInfo], support_ids: &[(i32, i3
     let target_ids: Vec<i32> = evaluations.iter().map(|e| e.target_id).collect();
     honse_memory::probe_eval_master(&target_ids);
 
-    let ev_ids: std::collections::HashSet<i32> = fired.iter().map(|e| e.event_id).collect();
     let st_ids: std::collections::HashSet<i32> = fired.iter().map(|e| e.story_id).collect();
     hlog_info!(target: "training-tracker", "Fired events: {} total", fired.len());
     for e in fired.iter().take(12) {
@@ -446,19 +445,14 @@ fn log_career_diagnostic(evaluations: &[EvaluationInfo], support_ids: &[(i32, i3
 
     hlog_info!(target: "training-tracker", "Deck map ({} slots):", support_ids.len());
     for (slot, support_id) in support_ids {
-        let name = crate::gametora_data::support_card_name(*support_id as i64).unwrap_or("?");
-        let max = crate::gametora_data::max_chain_steps(*support_id as i64);
-        let keys = crate::gametora_data::chain_event_keys(*support_id as i64);
-        let matched = keys
-            .iter()
-            .filter(|(eid, sid)| {
-                (*eid != 0 && ev_ids.contains(&(*eid as i32))) || (*sid != 0 && st_ids.contains(&(*sid as i32)))
-            })
-            .count();
-        let sample: Vec<(i64, i64)> = keys.iter().take(3).copied().collect();
+        let name = crate::master_data::support_card_name(*support_id as i64).unwrap_or("?");
+        let max = crate::master_data::max_chain_steps(*support_id as i64);
+        let keys = crate::master_data::chain_story_ids(*support_id as i64);
+        let matched = keys.iter().filter(|sid| st_ids.contains(&(**sid as i32))).count();
+        let sample: Vec<i64> = keys.iter().take(3).copied().collect();
         hlog_info!(
             target: "training-tracker",
-            "  slot={} support_id={} name={:?} max={:?} chain_keys={} matched={} keys_sample={:?}",
+            "  slot={} support_id={} name={:?} max={} chain_keys={} matched={} keys_sample={:?}",
             slot, support_id, name, max, keys.len(), matched, sample
         );
     }

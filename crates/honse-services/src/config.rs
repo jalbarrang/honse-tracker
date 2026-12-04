@@ -12,8 +12,6 @@ use edge_sdk::Sdk;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct HostedDataUrls {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gametora_data_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker_data_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icons_data_url: Option<String>,
@@ -21,12 +19,8 @@ pub struct HostedDataUrls {
 
 impl HostedDataUrls {
     #[must_use]
-    pub fn as_overrides(&self) -> [Option<String>; 3] {
-        [
-            self.gametora_data_url.clone(),
-            self.tracker_data_url.clone(),
-            self.icons_data_url.clone(),
-        ]
+    pub fn as_overrides(&self) -> [Option<String>; 2] {
+        [self.tracker_data_url.clone(), self.icons_data_url.clone()]
     }
 }
 
@@ -169,15 +163,15 @@ mod tests {
         let mut cfg = PluginConfig::<Demo>::load_from_path(path.clone());
         cfg.value.name = "honse".into();
         cfg.value.count = 42;
-        cfg.value.hosted.gametora_data_url = Some("https://example.test/gt".into());
+        cfg.value.hosted.tracker_data_url = Some("https://example.test/tracker".into());
         cfg.save().unwrap();
 
         let cfg2 = PluginConfig::<Demo>::load_from_path(path);
         assert_eq!(cfg2.value.name, "honse");
         assert_eq!(cfg2.value.count, 42);
         assert_eq!(
-            cfg2.value.hosted.gametora_data_url.as_deref(),
-            Some("https://example.test/gt")
+            cfg2.value.hosted.tracker_data_url.as_deref(),
+            Some("https://example.test/tracker")
         );
     }
 
@@ -196,10 +190,9 @@ mod tests {
     #[test]
     fn hosted_data_urls_as_overrides() {
         let u = HostedDataUrls {
-            gametora_data_url: Some("a".into()),
-            tracker_data_url: None,
+            tracker_data_url: Some("b".into()),
             icons_data_url: Some("c".into()),
         };
-        assert_eq!(u.as_overrides(), [Some("a".into()), None, Some("c".into())]);
+        assert_eq!(u.as_overrides(), [Some("b".into()), Some("c".into())]);
     }
 }

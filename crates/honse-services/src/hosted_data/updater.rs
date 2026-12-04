@@ -233,7 +233,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex as StdMutex;
 
-    use crate::hosted_data::{HostedManifest, GAMETORA, TRACKER};
+    use crate::hosted_data::{HostedManifest, TRACKER};
 
     struct MemFetcher {
         map: StdMutex<HashMap<String, Vec<u8>>>,
@@ -294,11 +294,11 @@ mod tests {
         map.insert(format!("{base}/skills.json"), body.to_vec());
         let fetcher = MemFetcher::new(map);
 
-        let n = sync_to_dir(&GAMETORA, dir.path(), base, &fetcher).unwrap();
+        let n = sync_to_dir(&TRACKER, dir.path(), base, &fetcher).unwrap();
         assert_eq!(n, 1);
         assert!(dir.path().join("skills.json").is_file());
 
-        let n2 = sync_to_dir(&GAMETORA, dir.path(), base, &fetcher).unwrap();
+        let n2 = sync_to_dir(&TRACKER, dir.path(), base, &fetcher).unwrap();
         assert_eq!(n2, 0);
     }
 

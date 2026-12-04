@@ -122,10 +122,12 @@ portability more than for local builds.
 
 ## Hosted data
 
-Three snapshot sets are downloaded from a published manifest (`filename -> blake3
-hash`) into the host's data directory: the game catalogue, the tracker's
-generated resources, and the icon sprites. Sync is hash-diff: only changed files
-are downloaded, and the local manifest records the last successful hash per file.
+Two snapshot sets are downloaded from a published manifest (`filename -> blake3
+hash`) into the host's data directory: the tracker's generated resources and the
+icon sprites. The game's own static tables are not downloaded at all — they are
+read from the client's `master.mdb`, which is described in
+[master-data.md](master-data.md). Sync is hash-diff: only changed files are
+downloaded, and the local manifest records the last successful hash per file.
 
 Every set is cached in its own subdirectory, with the tracker resources flat in
 the data root. Filenames are sanitised — no traversal, no nesting — and a
@@ -138,4 +140,4 @@ implementation and never touch the network.
 
 Base URLs can be overridden per set in config, which is how a local or
 alternative mirror is pointed at without a rebuild. A missing set is not an
-error: the catalogue degrades to empty and says so once.
+error: it is logged once and whatever the set would have supplied stays empty.

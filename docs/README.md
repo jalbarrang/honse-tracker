@@ -9,6 +9,7 @@ the fact it was pointing at, so they describe behaviour and evidence instead.
 | Page | About |
 | --- | --- |
 | [game-memory.md](game-memory.md) | how the game is read: IL2CPP layouts, the singleton chains, obscured values, thread and crash rules |
+| [master-data.md](master-data.md) | the client's `master.mdb`: support-card chains, hint groups, names, and why it is the source |
 | [lifecycle-and-hooks.md](lifecycle-and-hooks.md) | the one safe state for reads, the hooks that drive it, capture scheduling and the diagnostics |
 | [panels.md](panels.md) | what each HUD panel shows, the three freshness faces, keys, layout |
 | [overlay-and-input.md](overlay-and-input.md) | the D3D11 pass, panel dragging, hotkeys, message swallowing, the theme |

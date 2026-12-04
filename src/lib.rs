@@ -48,7 +48,6 @@ pub use read_gate::{career_state_for_view, reads_permitted, transition, ApplyEve
 
 #[allow(dead_code)]
 mod bond_progress;
-mod career_meta;
 mod career_poll;
 pub(crate) mod class_dump;
 pub(crate) mod config;
@@ -56,10 +55,10 @@ mod deck_bonuses;
 mod diagnostics;
 mod eval_data;
 mod evaluation;
-mod gametora_data;
 mod hooks;
 mod idle_training;
 pub(crate) mod il2cpp_json;
+mod master_data;
 pub(crate) mod planner_export;
 pub(crate) mod race_cutin;
 mod song_plan;
