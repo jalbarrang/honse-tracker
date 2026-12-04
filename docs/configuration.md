@@ -79,6 +79,7 @@ avoid.
 A config that still carries a retired section must still load, or an upgrade
 fails at startup. Retired sections are accepted and dropped on the next save.
 
-The hosted-data section once carried a third URL override, for the GameTora
-catalogue that the static game data used to come from. A file that still has it
-loads, and the field disappears the next time the file is written.
+The hosted-data section once carried a URL override for the GameTora catalogue
+that the static game data used to come from, and a second one for an icon-sprite
+set that no panel reads any more. A file that still has either loads, and the
+field disappears the next time the file is written.

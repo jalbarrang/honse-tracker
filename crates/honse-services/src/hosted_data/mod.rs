@@ -28,15 +28,6 @@ pub static TRACKER: DataSet = DataSet {
     allow_subdirs: false,
 };
 
-pub static ICONS: DataSet = DataSet {
-    log_target: "icons_data",
-    subdir: "icons",
-    cache_filename: ".icons_cache.json",
-    default_url: "https://raw.githubusercontent.com/jalbarrang/hachimi-redux/main/data/icons",
-    binary: true,
-    allow_subdirs: true,
-};
-
 #[must_use]
 pub fn host_data_path(rel: &str) -> Option<PathBuf> {
     let sdk = Sdk::try_get()?;
@@ -44,17 +35,14 @@ pub fn host_data_path(rel: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-pub fn sync_all(url_overrides: [Option<String>; 2], notify: bool) {
-    let sets = [(&TRACKER, url_overrides[0].clone()), (&ICONS, url_overrides[1].clone())];
-    for (set, url_override) in sets {
-        let updater = std::sync::Arc::new(Updater::new(set, url_override));
-        updater.sync(notify);
-    }
+pub fn sync_all(tracker_url_override: Option<String>, notify: bool) {
+    let updater = std::sync::Arc::new(Updater::new(&TRACKER, tracker_url_override));
+    updater.sync(notify);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ICONS, TRACKER};
+    use super::TRACKER;
 
     #[test]
     fn json_sets_are_flat_text() {
@@ -64,15 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn icons_set_is_binary_nested() {
-        assert!(ICONS.binary);
-        assert!(ICONS.allow_subdirs);
-        assert_eq!(ICONS.subdir, "icons");
-    }
-
-    #[test]
     fn default_urls_point_at_hachimi_redux() {
         assert!(TRACKER.default_url.ends_with("/main/data"));
-        assert!(ICONS.default_url.ends_with("/main/data/icons"));
     }
 }

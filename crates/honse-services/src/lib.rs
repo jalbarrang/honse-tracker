@@ -35,7 +35,7 @@ pub fn unregister(handle: u64) -> bool {
 }
 
 pub fn sync_all_from_config(urls: &HostedDataUrls, notify: bool) {
-    sync_all(urls.as_overrides(), notify);
+    sync_all(urls.tracker_data_url.clone(), notify);
 }
 
 use std::sync::atomic::{AtomicU64, Ordering};

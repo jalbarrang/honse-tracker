@@ -13,15 +13,6 @@ use edge_sdk::Sdk;
 pub struct HostedDataUrls {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker_data_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icons_data_url: Option<String>,
-}
-
-impl HostedDataUrls {
-    #[must_use]
-    pub fn as_overrides(&self) -> [Option<String>; 2] {
-        [self.tracker_data_url.clone(), self.icons_data_url.clone()]
-    }
 }
 
 pub struct PluginConfig<T: Serialize + DeserializeOwned + Default> {
@@ -188,11 +179,19 @@ mod tests {
     }
 
     #[test]
-    fn hosted_data_urls_as_overrides() {
+    fn hosted_data_url_round_trips() {
         let u = HostedDataUrls {
-            tracker_data_url: Some("b".into()),
-            icons_data_url: Some("c".into()),
+            tracker_data_url: Some("https://example.test/tracker".into()),
         };
-        assert_eq!(u.as_overrides(), [Some("b".into()), Some("c".into())]);
+        let text = serde_json::to_string(&u).unwrap();
+        assert_eq!(serde_json::from_str::<HostedDataUrls>(&text).unwrap(), u);
+    }
+
+    #[test]
+    fn retired_icon_override_still_loads() {
+        let text =
+            r#"{"tracker_data_url":"https://example.test/tracker","icons_data_url":"https://example.test/icons"}"#;
+        let u = serde_json::from_str::<HostedDataUrls>(text).unwrap();
+        assert_eq!(u.tracker_data_url.as_deref(), Some("https://example.test/tracker"));
     }
 }
