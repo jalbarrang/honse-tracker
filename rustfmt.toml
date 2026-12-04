@@ -11,13 +11,9 @@ tab_spaces = 4
 use_field_init_shorthand = true
 use_try_shorthand = true
 
-# Import organization options (`imports_granularity`, `group_imports`) are nightly
-# only. On the pinned stable toolchain they are ignored with a warning per crate,
-# so they are not set here: what is committed is what stable rustfmt produces.
-# Adding them back means switching the whole workspace to `cargo +nightly fmt`.
-
-# Force trailing commas — better git diffs, AI often forgets these
-# match_arm_leading_pipes = "Always"  # nightly only
+# Stable only. Import organization (`imports_granularity`, `group_imports`) and
+# `match_arm_leading_pipes` are nightly-only options, so they stay unset: this
+# workspace builds and formats on the pinned stable toolchain and nowhere else.
 
 # Formatting choices
 newline_style = "Auto"
