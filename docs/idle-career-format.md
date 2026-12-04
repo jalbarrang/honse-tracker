@@ -1,11 +1,11 @@
 # Idle career file format
 
-One file per finished Independent Training, written by the plugin when
-`save_idle_careers` is on and read by the career viewer. `format_version` is 1.
+One file per finished Independent Training, written by earlier builds of the
+plugin and read by the career viewer. `format_version` is 1.
 
 `idle-career-format.example.json` next to this file is a complete, trimmed
 example. The shared crate's tests parse it and re-serialise it, so it is by
-construction a file the current code writes.
+construction a file the viewer accepts.
 
 ## Shape
 
@@ -57,10 +57,10 @@ Two halves, with a hard line between them:
 ## The veteran
 
 The response says what the run did; it does not say which trained character the
-run became. That record is created afterwards, so the plugin holds the walked
-response and writes the file only once the game has created the veteran — the
-file then carries it under `vet`, in the same schema as `veterans.json`
-(umadump's `trained_chara_data.json`). Account ids are stripped from it too.
+run became. That record is created afterwards, so the file is written only
+once the game has created the veteran — it then carries it under `vet`, in
+umadump's `trained_chara_data.json`
+schema. Account ids are stripped from it too.
 
 How the two are joined: the game announces the new record to
 `WorkTrainedCharaData.AddTrainedCharaArray(Gallop.TrainedChara[])`, and the

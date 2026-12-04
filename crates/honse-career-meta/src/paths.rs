@@ -1,42 +1,33 @@
-//! Where the plugin puts things, as pure functions of a home directory.
+//! Where the plugin put its exports, as pure functions of a home directory.
 //!
-//! The plugin writes exports and the viewer reads them; if the two ever
-//! disagreed about the default location, the viewer would open to an empty
-//! list with no hint why. So the join lives here, once, and both take a home
-//! directory in rather than reading the environment themselves — which keeps
-//! this crate free of I/O and lets the rule be tested.
+//! The plugin no longer writes these files; the career viewer still reads the
+//! ones earlier builds left behind. The join lives here, once, and callers take
+//! a home directory in rather than reading the environment themselves — which
+//! keeps this crate free of I/O and lets the rule be tested.
 //!
 //! # The layout
 //!
 //! ```text
 //! <home>\Documents\honse-tracker\
 //!     idle-careers\<career files>.json
-//!     veterans.json
 //! ```
 //!
-//! One folder with the plugin's name on it, because the plugin writes more than
-//! one kind of file now and scattering them across `Documents` makes each one
-//! harder to find than the last.
+//! One folder with the plugin's name on it, so the exports are not scattered
+//! across `Documents`.
 
 use std::path::{Path, PathBuf};
 
-/// `<home>\Documents\honse-tracker` — everything the plugin writes lives here.
+/// `<home>\Documents\honse-tracker` — where the plugin's exports landed.
 #[must_use]
 pub fn honse_tracker_dir(home: &Path) -> PathBuf {
     home.join("Documents").join("honse-tracker")
 }
 
-/// `<home>\Documents\honse-tracker\idle-careers` — one file per finished run.
+/// `<home>\Documents\honse-tracker\idle-careers` — one file per finished run,
+/// as written by earlier builds.
 #[must_use]
 pub fn idle_careers_dir(home: &Path) -> PathBuf {
     honse_tracker_dir(home).join("idle-careers")
-}
-
-/// `<home>\Documents\honse-tracker\veterans.json` — the whole trained-chara
-/// list, rewritten on each export.
-#[must_use]
-pub fn veterans_file(home: &Path) -> PathBuf {
-    honse_tracker_dir(home).join("veterans.json")
 }
 
 /// `<home>\Documents\SavedIdleCareers` — where careers landed before the move.
@@ -52,7 +43,7 @@ pub fn legacy_saved_careers_dir(home: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{honse_tracker_dir, idle_careers_dir, legacy_saved_careers_dir, veterans_file};
+    use super::{honse_tracker_dir, idle_careers_dir, legacy_saved_careers_dir};
     use std::path::Path;
 
     #[test]
@@ -62,7 +53,6 @@ mod tests {
         assert!(root.ends_with(Path::new("Documents").join("honse-tracker")));
         assert!(root.starts_with(home));
         assert_eq!(idle_careers_dir(home), root.join("idle-careers"));
-        assert_eq!(veterans_file(home), root.join("veterans.json"));
     }
 
     #[test]

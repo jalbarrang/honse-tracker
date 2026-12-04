@@ -226,8 +226,8 @@ game reports, never subtracted.
 `Through(n)` is that concert and every one before it, what you actually still
 owe. (`song_plan.rs`)
 
-**Career viewer** — `crates/career-viewer`, a local site that browses the
-Independent Training exports with the game's own art, linked from hakuraku.moe.
+**Career viewer** — `crates/career-viewer`, a local site that browses saved
+Independent Training careers with the game's own art, linked from hakuraku.moe.
 Outside the workspace's `default-members`, so a deploy build never compiles it.
 
 **Shared tables** — `crates/honse-career-meta`: the rank ladder, stat-rank
@@ -297,7 +297,7 @@ instead. Safe blocks are listed in `overlay/theme.rs`.
 there, and it is the first place to look.
 
 **`honse-tracker.json`** — everything this plugin remembers, in one document:
-settings, integration credentials, panel positions and song plan. One owner (`config.rs`) writes it, because
+settings, panel positions and song plan. One owner (`config.rs`) writes it, because
 `PluginConfig` round-trips a whole file and two owners sharing one path would
 erase each other. Replaces `honseTrackerConfig.json`, `overlayLayout.json` and
 `songPlan.json`, which the first launch folds in and then leaves alone.

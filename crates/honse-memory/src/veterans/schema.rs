@@ -264,7 +264,7 @@ mod tests {
 
     /// The career example carries a veteran in this exact shape, minus the
     /// account ids the career envelope strips. A reader written for one file
-    /// reads the other, and the example is what the plugin's `idle_export` embeds.
+    /// reads the other, and the career example carries it under `vet`.
     #[test]
     fn the_career_examples_vet_matches_this_schema() {
         let example: serde_json::Value =

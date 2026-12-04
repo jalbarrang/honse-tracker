@@ -66,7 +66,8 @@ const CHARA_NAME_CATEGORY: i32 = 6;
 ///
 /// The game calls this `get_CharaId`, and it returns a *card* id — 101601, not
 /// 1016. Confirmed against a live session (build 2026-09-03) and against the
-/// export in the plugin's `idle_export`, whose `chara_info.card_id` carries the same shape.
+/// career example in `docs/idle-career-format.example.json`, whose
+/// `chara_info.card_id` carries the same shape.
 /// `honse_career_meta::chara_id_from_card_id` takes the four leading digits
 /// when the character behind the outfit is what is wanted.
 ///

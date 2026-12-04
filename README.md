@@ -99,11 +99,6 @@ back where it started and forgets the saved positions.
 One **honse-tracker** section under Plugins, for things you set once rather
 than press:
 
-- **Export Veterans** subsection:
-  - **Export Locally** — writes every trained character to `Documents\honse-tracker\veterans.json`.
-  - **Export to uma.moe** — uploads the same umadump-compatible array using `uma-moe.api-key`
-    and the roster's account ID. A missing key or account ID skips the upload with a notification.
-- **Independent Training export** — see below.
 - **Skip race cut-ins** — see below.
 - **Debug → Dump IL2CPP classes** — writes `il2cpp_classes.txt` next to the
   game executable. Only useful if you are working on the plugin.
@@ -119,14 +114,9 @@ Everything the plugin remembers lives in one file, `hachimi/honse-tracker.json`:
 ```json
 {
   "settings": {
-    "skip_race_skill_cutins": false,
-    "save_idle_careers": true,
-    "idle_career_dir": ""
+    "skip_race_skill_cutins": false
   },
   "hosted_data": {},
-  "uma-moe": {
-    "api-key": ""
-  },
   "layout": {},
   "song_plan": {}
 }
@@ -134,9 +124,7 @@ Everything the plugin remembers lives in one file, `hachimi/honse-tracker.json`:
 
 `layout` is where you dragged each panel and `song_plan` is what you are saving
 for; both are written for you and there is no reason to edit them by hand. The
-`settings` and `uma-moe` blocks are the parts worth opening the file for.
-
-**`uma-moe.api-key`** — your uma.moe API key. Empty by default.
+`settings` block is the part worth opening the file for.
 
 **`skip_race_skill_cutins`** — when a unique skill fires in a race, the game
 stops to play a cinematic. Turn this on and it does not play: the skill banner
@@ -149,65 +137,13 @@ The game has its own, gentler version of this in its options — **Cut-in Play
 Mode**, with a **Short** setting. Worth trying first; this is for when you want
 none at all.
 
-**`save_idle_careers`** — when an Independent Training finishes, the server
-sends the whole run in one response: every stat, every skill learned, the race
-history, the succession factors, what each support card contributed. The game
-shows you a summary and drops the rest. This writes the response to disk, as
-pretty-printed JSON, so you can analyse it later — together with the trained
-character the run produced, once the game has created it.
-
-On by default — it only reads, and the data is gone once you have clicked
-through the summary. Turn it off in the Hachimi menu if you do not want the
-files.
-
-**`idle_career_dir`** — where those files go. Empty means
-`%USERPROFILE%\Documents\honse-tracker\idle-careers`. A relative path resolves under your
-user profile, not under the game folder, so you cannot accidentally aim it
-somewhere Windows will refuse to write.
-
-Files are named `20260902_014233-card101302-end.json`: timestamp first so the
-folder sorts chronologically, then the trainee's card id, then which of the
-game's two result callbacks produced it: `end` when the run is finalised,
-`result` when you open its log later. Same trainee, same payload shape; the
-suffix keeps the two apart.
-
-Inside, the game's response sits untouched under `response`, and everything
-around it — when it was captured, which plugin build and callback wrote it,
-anything the walk could not read, and the `vet` it became — is ours. The full
-shape is in [`docs/idle-career-format.md`](docs/idle-career-format.md), with a
-complete example next to it. Files written by 0.3 and 0.4 have an older shape;
-the viewer still opens them.
-
-## Exporting veterans
-
-**Export Veterans → Export Locally** in the menu writes every trained character the account owns
-to `Documents\honse-tracker\veterans.json` — stats, aptitudes, skills, the
-support cards that trained them, race history, succession factors and their
-upgrade history, and the inherited parents and grandparents.
-
-The format is byte-for-byte the schema of
-[umadump](https://github.com/Werseter/umadump)'s `trained_chara_data.json`, so
-anything that already reads umadump output reads this file with no changes. A
-few keys are always `0` — `chara_seed`, `route_id`, `race_cloth_id` and a few
-more. They exist in the server's response but not in the client's memory;
-umadump emits them as zeros too, and dropping them would change the shape of the
-file for everything downstream.
-
-The difference is how it gets there. umadump reads the game from outside:
-pattern-scan for `MetadataRegistration`, parse `global-metadata.dat`, walk
-hardcoded byte offsets. This plugin is already inside the process, so it asks
-the IL2CPP metadata for each field by name — no offsets to go stale, no
-metadata file, and no second program to run alongside the game.
-
-One file, rewritten each time: the export is a snapshot of the account as it is
-now, and a folder of near-identical snapshots is a folder nobody reads. Press it
-from anywhere the account is loaded; the read runs on the game's own thread and
-the writing does not, so it does not cost you a frame you would notice.
-
 ## Browsing saved careers
 
+The plugin no longer writes career files; the viewer opens the ones earlier
+builds left behind.
+
 `cargo run -p career-viewer` opens a small local site at http://127.0.0.1:4173
-that lists every exported career and shows one in detail — stats with their
+that lists every saved career it finds and shows one in detail — stats with their
 rank badges, race history, support-card contributions, succession factors and
 conditions — using the game's own art.
 
@@ -230,11 +166,6 @@ publishes offline yet.
 
 - `hachimi/honse-tracker.json` — everything above, plus your panel positions and
   song plan. Deleting it is safe; you get the defaults back.
-- `Documents\honse-tracker\idle-careers\*.json` — one file per finished
-  Independent Training, if `save_idle_careers` is on. See `idle_career_dir`
-  above.
-- `Documents\honse-tracker\veterans.json` — every trained character on the
-  account, written when you press **Export Locally**. See below.
 
 Careers saved by 0.4.1 and earlier are in `Documents\SavedIdleCareers`. Nothing
 moves them and nothing deletes them; the career viewer reads both folders, so

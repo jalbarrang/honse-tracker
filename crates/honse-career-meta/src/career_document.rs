@@ -40,9 +40,9 @@
 //!
 //! # Why one module owns both directions
 //!
-//! The plugin writes these and the viewer reads them. With the format in one
-//! place, a change to it is one change; with it in both crates' heads, the
-//! viewer breaks the first time the plugin moves a key. [`CareerDocument`] is
+//! The plugin used to write these and the viewer reads them. With the format
+//! in one place, a change to it is one change; with it in both crates' heads,
+//! the viewer breaks the first time the format moves a key. [`CareerDocument`] is
 //! the whole interface either side needs, and the round-trip test at the bottom
 //! is the contract between them.
 

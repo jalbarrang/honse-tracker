@@ -67,22 +67,12 @@ pub struct HonseTrackerFile {
     /// Hosted-data URL overrides.
     #[serde(default)]
     pub hosted_data: HostedDataUrls,
-    /// Credentials for the uma.moe API.
-    #[serde(default, rename = "uma-moe")]
-    pub uma_moe: UmaMoeConfig,
     /// Where each panel sits, keyed by panel id.
     #[serde(default)]
     pub layout: LayoutSection,
     /// Which songs you are saving for.
     #[serde(default)]
     pub song_plan: SongPlanFile,
-}
-
-/// Configuration for the uma.moe API.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct UmaMoeConfig {
-    #[serde(default, rename = "api-key")]
-    pub api_key: String,
 }
 
 /// Settings proper: the things a menu item toggles.
@@ -93,16 +83,6 @@ pub struct Settings {
     /// reporting on it.
     #[serde(default)]
     pub skip_race_skill_cutins: bool,
-    /// Write each finished Independent Training's server response to disk. On
-    /// by default: it only reports, and the data is gone once the game has
-    /// shown you its summary screen.
-    #[serde(default = "yes")]
-    pub save_idle_careers: bool,
-    /// Where those files go. Empty means
-    /// `%USERPROFILE%\Documents\honse-tracker\idle-careers`; a relative path
-    /// resolves under the user profile, never under the game folder.
-    #[serde(default)]
-    pub idle_career_dir: String,
     /// Where the skills-screen button sends you. Here rather than hardcoded so
     /// a local planner build (`http://localhost:5173/skill-planner`) can be
     /// pointed at without a rebuild. Not in the menu — this is a developer
@@ -116,17 +96,10 @@ fn default_skill_planner_url() -> String {
     "https://torena-sim.pages.dev/skill-planner".to_string()
 }
 
-/// serde needs a function for a default that is not `false`.
-const fn yes() -> bool {
-    true
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
             skip_race_skill_cutins: false,
-            save_idle_careers: true,
-            idle_career_dir: String::new(),
             skill_planner_url: default_skill_planner_url(),
         }
     }
@@ -247,15 +220,13 @@ pub fn edit(f: impl FnOnce(&mut HonseTrackerFile)) {
 mod tests {
     use super::{HonseTrackerFile, Settings};
 
-    /// The one setting that changes the game stays off by default; the one that
-    /// only records stays on. Getting these backwards would either patch the
-    /// game uninvited or quietly drop data the player cannot get back.
+    /// The one setting that changes the game stays off by default: turning it
+    /// on uninvited would patch the game.
     #[test]
-    fn defaults_are_report_on_modify_off() {
+    fn the_game_changing_setting_defaults_off() {
         let settings = Settings::default();
         assert!(!settings.skip_race_skill_cutins);
-        assert!(settings.save_idle_careers);
-        assert!(settings.idle_career_dir.is_empty());
+        assert_eq!(settings.skill_planner_url, "https://torena-sim.pages.dev/skill-planner");
     }
 
     /// Every section is `#[serde(default)]`, so a hand-edited file that drops
@@ -265,8 +236,6 @@ mod tests {
         let file: HonseTrackerFile =
             serde_json::from_str(r#"{"settings":{"skip_race_skill_cutins":true}}"#).expect("partial document");
         assert!(file.settings.skip_race_skill_cutins);
-        assert!(file.settings.save_idle_careers, "an absent field takes its default");
-        assert!(file.uma_moe.api_key.is_empty());
         assert!(file.layout.panels.is_empty());
     }
 
@@ -274,18 +243,31 @@ mod tests {
     fn an_empty_document_is_all_defaults() {
         let file: HonseTrackerFile = serde_json::from_str("{}").expect("empty document");
         assert!(!file.settings.skip_race_skill_cutins);
-        assert!(file.settings.save_idle_careers);
-        assert!(file.uma_moe.api_key.is_empty());
     }
 
+    /// The `uma-moe` block went with the retired veteran export. A config that
+    /// still carries one has to load, or an upgrade fails at startup, and the
+    /// next save writes it away.
     #[test]
-    fn uma_moe_uses_the_public_config_keys() {
+    fn a_retired_uma_moe_block_still_loads_and_is_dropped_on_save() {
         let file: HonseTrackerFile =
-            serde_json::from_str(r#"{"uma-moe":{"api-key":"test-key"}}"#).expect("uma.moe config");
-        assert_eq!(file.uma_moe.api_key, "test-key");
-
+            serde_json::from_str(r#"{"uma-moe":{"api-key":"old-key"}}"#).expect("retired section");
         let json = serde_json::to_value(&file).expect("serialise");
-        assert_eq!(json["uma-moe"], serde_json::json!({ "api-key": "test-key" }));
+        assert!(json.get("uma-moe").is_none());
+    }
+
+    /// The export settings were retired with the idle-career writer. A config
+    /// that still carries them has to load, or an upgrade fails at startup, and
+    /// the next save writes them away.
+    #[test]
+    fn retired_export_settings_still_load_and_are_dropped_on_save() {
+        let file: HonseTrackerFile =
+            serde_json::from_str(r#"{"settings":{"save_idle_careers":true,"idle_career_dir":"D:\\runs"}}"#)
+                .expect("retired settings");
+        let json = serde_json::to_value(&file).expect("serialise");
+        let settings = json["settings"].as_object().expect("settings object");
+        assert!(settings.get("save_idle_careers").is_none());
+        assert!(settings.get("idle_career_dir").is_none());
     }
 
     /// The real `honseTrackerConfig.json` this replaced. A rename that quietly
@@ -296,19 +278,13 @@ mod tests {
         let legacy: super::LegacySettings =
             serde_json::from_str(r#"{"hosted_data":{},"skip_race_skill_cutins":true}"#).expect("old file");
         assert!(legacy.settings.skip_race_skill_cutins, "the choice survives");
-        assert!(
-            legacy.settings.save_idle_careers,
-            "a field it predates takes its default"
-        );
-        assert!(legacy.settings.idle_career_dir.is_empty());
     }
 
-    /// An old file from before either idle field existed still loads.
+    /// An old file from before any setting existed still loads.
     #[test]
     fn the_oldest_settings_file_migrates() {
         let legacy: super::LegacySettings = serde_json::from_str("{}").expect("empty old file");
         assert!(!legacy.settings.skip_race_skill_cutins);
-        assert!(legacy.settings.save_idle_careers);
     }
 
     /// The document round-trips: what `edit` writes is what the next launch
@@ -317,12 +293,10 @@ mod tests {
     fn the_document_round_trips() {
         let mut file = HonseTrackerFile::default();
         file.settings.skip_race_skill_cutins = true;
-        file.settings.idle_career_dir = "D:\\runs".to_string();
-        file.uma_moe.api_key = "test-key".to_string();
+        file.settings.skill_planner_url = "http://localhost:5173/skill-planner".to_string();
         let json = serde_json::to_string(&file).expect("serialise");
         let back: HonseTrackerFile = serde_json::from_str(&json).expect("deserialise");
         assert!(back.settings.skip_race_skill_cutins);
-        assert_eq!(back.settings.idle_career_dir, "D:\\runs");
-        assert_eq!(back.uma_moe.api_key, "test-key");
+        assert_eq!(back.settings.skill_planner_url, "http://localhost:5173/skill-planner");
     }
 }

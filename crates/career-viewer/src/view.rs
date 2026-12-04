@@ -42,9 +42,8 @@ pub fn index(entries: &[Entry], assets: &Assets, dir: &std::path::Path) -> Marku
             }
             @if entries.is_empty() {
                 p.empty {
-                    "Nothing here yet. Finish an Independent Training with "
-                    code { "save_idle_careers" }
-                    " on and it will appear."
+                    "Nothing here yet. Files written by earlier plugin builds "
+                    "will appear here."
                 }
             } @else {
                 ul.careers {

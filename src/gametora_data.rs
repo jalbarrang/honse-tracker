@@ -341,7 +341,7 @@ fn catalog() -> &'static Catalog {
 
 // ── Public accessors ────────────────────────────────────────────────────────
 
-/// Look up a support card by its `support_card_id` (the id uma.moe reports).
+/// Look up a support card by its `support_card_id`.
 #[must_use]
 pub fn support_card(id: i64) -> Option<&'static SupportCard> {
     catalog().support_cards.get(&id)

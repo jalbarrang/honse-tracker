@@ -18,17 +18,16 @@
 //!
 //! # Settings are saved as they land, not as they were asked for
 //!
-//! Turning cut-in skipping on can fail if the hook will not install, and the
-//! export can fail if its hooks did not. Both setters read back what actually
-//! took before persisting it — a config claiming otherwise would be a lie that
-//! survives a restart.
+//! Turning cut-in skipping on can fail if the hook will not install. The setter
+//! reads back what actually took before persisting it — a config claiming
+//! otherwise would be a lie that survives a restart.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use edge_sdk::gui::ui;
 
-use crate::{class_dump, idle_export, race_cutin, veterans_export};
+use crate::{class_dump, race_cutin};
 
 /// Set while a class dump is in flight. The dump takes a while and writes a
 /// large file; a second one running alongside the first helps nobody.
@@ -55,23 +54,10 @@ pub fn install() {
 fn draw(ui: *mut c_void) {
     ui::heading(ui, "honse-tracker");
 
-    ui::small(ui, "Export Veterans");
-    if ui::button(ui, "Export Locally") {
-        veterans_export::request();
-    }
-    if ui::button(ui, "Export to uma.moe") {
-        veterans_export::request_upload();
-    }
-    ui::separator(ui);
     // Reads the trainee on the click, whether from a live career or an
     // Independent Training one, and says so if it finds neither.
     if ui::button(ui, "Open in Skill Planner") {
         crate::planner_export::request();
-    }
-
-    let (idle_on, idle_changed) = ui::checkbox(ui, "Independent Training export", idle_export::is_enabled());
-    if idle_changed {
-        set_idle_export(idle_on);
     }
 
     let (skip_on, skip_changed) = ui::checkbox(ui, "Skip race cut-ins", race_cutin::is_enabled());
@@ -83,21 +69,6 @@ fn draw(ui: *mut c_void) {
     ui::small(ui, "Debug");
     if ui::button(ui, "Dump IL2CPP classes") {
         start_class_dump();
-    }
-}
-
-/// Persist the Independent Training export setting, and say where the files go
-/// — the part worth being able to check without opening the config file.
-fn set_idle_export(enabled: bool) {
-    idle_export::set_enabled(enabled);
-    let took = idle_export::is_enabled();
-    crate::config::edit(|file| file.settings.save_idle_careers = took);
-    if took {
-        hlog_info!(
-            target: "training-tracker",
-            "Idle career export directory: {}",
-            idle_export::output_dir().display()
-        );
     }
 }
 
@@ -125,21 +96,10 @@ fn start_class_dump() {
 
 /// Separate menu items for a host with no sections.
 ///
-/// The two settings lose their checkbox here and go back to being toggles, so
-/// the labels say so.
+/// The setting loses its checkbox here and goes back to being a toggle, so the
+/// label says so.
 fn install_flat_items() {
-    edge_sdk::gui::register_menu_item(
-        "honse-tracker: Export Veterans: Export Locally",
-        veterans_export::request,
-    );
-    edge_sdk::gui::register_menu_item(
-        "honse-tracker: Export Veterans: Export to uma.moe",
-        veterans_export::request_upload,
-    );
     edge_sdk::gui::register_menu_item("honse-tracker: Open in Skill Planner", crate::planner_export::request);
-    edge_sdk::gui::register_menu_item("honse-tracker: Toggle Independent Training export", || {
-        set_idle_export(!idle_export::is_enabled());
-    });
     edge_sdk::gui::register_menu_item("honse-tracker: Toggle race cut-in skip", || {
         set_cutin_skip(!race_cutin::is_enabled());
     });

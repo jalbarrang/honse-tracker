@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use edge_sdk::declare_plugin;
 
 use crate::compat::Sdk;
-use crate::{apply_hooks, command_hooks, gametora_data, hooks, idle_export, race_cutin};
+use crate::{apply_hooks, command_hooks, gametora_data, hooks, race_cutin};
 
 declare_plugin! {
     fn init() -> bool {
@@ -112,20 +112,6 @@ unsafe extern "C" fn on_game_initialized(_userdata: *mut c_void) {
     }
 
     let settings = crate::config::read(|file| file.settings.clone());
-
-    // Hooks first, then the flag: `configure` refuses to enable an export that
-    // has nowhere to come from, so it has to know whether the hooks took.
-    if idle_export::install() {
-        hlog_info!(target: "training-tracker", "Idle career export hooks installed");
-    }
-    idle_export::configure(settings.save_idle_careers, Some(settings.idle_career_dir.as_str()));
-    if idle_export::is_enabled() {
-        hlog_info!(
-            target: "training-tracker",
-            "Idle careers will be saved to {}",
-            idle_export::output_dir().display()
-        );
-    }
 
     // Only if asked for. `set_enabled` installs the hook on first use, so a
     // config that leaves this off never patches the game at all.

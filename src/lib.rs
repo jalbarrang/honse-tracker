@@ -92,7 +92,6 @@ mod eval_data;
 mod evaluation;
 mod gametora_data;
 mod hooks;
-mod idle_export;
 mod idle_training;
 pub(crate) mod il2cpp_json;
 pub(crate) mod planner_export;
@@ -100,7 +99,6 @@ pub(crate) mod race_cutin;
 mod song_plan;
 mod telemetry;
 mod ui;
-pub(crate) mod veterans_export;
 
 /// Mark a career command in flight before the original submit method runs.
 pub(crate) fn suspend_reads_for_command() {

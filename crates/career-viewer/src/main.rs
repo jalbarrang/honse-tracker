@@ -25,7 +25,7 @@
 //!
 //! # Configuration
 //!
-//! - `CAREERS_DIR` — where the plugin writes exports
+//! - `CAREERS_DIR` — where the plugin wrote exports
 //! - `HAKURAKU_URL` — the site to take art and names from, for a mirror
 //! - `PORT`
 
@@ -124,8 +124,8 @@ fn env_path(key: &str) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
-/// Where the plugin writes exports by default — the same rule it uses, from
-/// the shared crate, so the two cannot disagree.
+/// Where the plugin wrote exports by default — the viewer reads them with the
+/// same rule, from the shared crate, so the two cannot disagree.
 ///
 /// The old `SavedIdleCareers` folder comes along behind it: the export folder
 /// moved, nothing moved the files that were already in it, and a run someone
