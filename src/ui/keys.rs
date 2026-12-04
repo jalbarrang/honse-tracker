@@ -1,37 +1,5 @@
-//! Every overlay keybinding, in one table.
-//!
-//! # The leader
-//!
-//! All of them are **Ctrl+Shift+key**. The game has text fields, so an overlay
-//! chord must be something a player cannot type. Ctrl+Alt is not an option —
-//! it is AltGr on Windows, and on non-US layouts AltGr types everyday
-//! characters. `register_hotkey` refuses anything without Ctrl or Alt outright,
-//! so the rule holds even if someone adds a binding without reading this.
-//!
-//! # The modifier is not what stops the game seeing them
-//!
-//! It stops the player *typing* the key. The game reads keys without checking
-//! modifiers at all, so Ctrl+Shift+Down once moved the planner cursor and the
-//! game's, and Ctrl+Shift+D arrived as `D`.
-//!
-//! [`honse_services::input_block`] is what actually stops that, by subclassing
-//! the game window and dropping the messages — Raw Input included, which is the
-//! path the game turned out to read. Confirmed in play: bound chords no longer
-//! reach it. That is why navigation uses the arrows and Space, which read as
-//! what they do; before swallowing worked they had to be letters, because a
-//! stray arrow moves a selection and a stray Space commits it.
-//!
-//! # Why polling is enough
-//!
-//! `honse_services::hotkeys` reads `GetAsyncKeyState` from the present job
-//! list, edge-triggered on the down-transition and gated on the game window
-//! being foreground. No WndProc, so this works today, and a chord held while
-//! you alt-tab away cannot fire on the way back.
-
 use honse_services::MOD_OVERLAY;
 
-/// Virtual-key codes. Named rather than inlined so the table below reads as
-/// keys instead of hex.
 mod vk {
     pub const SPACE: u16 = 0x20;
     pub const LEFT: u16 = 0x25;
@@ -47,7 +15,6 @@ mod vk {
     pub const R: u16 = 0x52;
 }
 
-/// One binding: id, the label a rebind UI would show, its key, and what it does.
 struct Binding {
     id: &'static str,
     label: &'static str,
@@ -69,9 +36,6 @@ extern "C" fn toggle_overlay(_: *mut std::ffi::c_void) {
     hlog_info!(target: "training-tracker", "Overlay: {}", if on { "shown" } else { "hidden" });
 }
 
-// The arrows and R belong to the planner. They used to be shared with layout
-// mode; a panel is now moved by dragging its title bar with the mouse, so these
-// keys have one owner again.
 extern "C" fn nav_up(_: *mut std::ffi::c_void) {
     super::plan::move_cursor(-1);
 }
@@ -98,8 +62,6 @@ extern "C" fn plan_toggle_bought(_: *mut std::ffi::c_void) {
     super::plan::toggle_bought_selected();
 }
 
-/// Put every panel back where it registered. Not a toggle and not a mode: it is
-/// the way out of a layout that has ended up somewhere unhelpful.
 extern "C" fn layout_reset(_: *mut std::ffi::c_void) {
     super::layout::reset_all();
 }
@@ -135,8 +97,6 @@ const BINDINGS: &[Binding] = &[
         vk: vk::P,
         action: plan_toggle_open,
     },
-    // The planner's keys. Repeating, because a cursor that needs one press per
-    // song is not navigation.
     Binding {
         id: "nav.up",
         label: "Previous song",
@@ -181,11 +141,8 @@ const BINDINGS: &[Binding] = &[
     },
 ];
 
-/// Bindings that fire repeatedly while held. Only the cursor keys — a toggle
-/// that repeats is a toggle that flickers.
 const REPEATING: &[&str] = &["nav.up", "nav.down", "nav.left", "nav.right"];
 
-/// Register every binding. Called once from plugin init.
 pub fn install() {
     let mut bound = 0;
     for b in BINDINGS {
@@ -212,8 +169,6 @@ mod tests {
 
     #[test]
     fn every_binding_uses_the_overlay_leader() {
-        // A binding the player could type would be refused at registration;
-        // catching it here says which one, rather than at runtime.
         assert!(!honse_services::hotkeys::mods_are_typable(MOD_OVERLAY));
     }
 

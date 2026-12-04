@@ -1,12 +1,7 @@
-//! On-disk cache manifest tracking the last-synced hash per snapshot filename.
-//!
-//! Ported from fork `hosted_data/cache.rs` (path-sanitize tests included).
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Persisted record of the last successful sync: content hash per filename.
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 pub struct CacheManifest {
     #[serde(default)]
@@ -15,7 +10,6 @@ pub struct CacheManifest {
     pub files: HashMap<String, String>,
 }
 
-/// Reject filenames that could escape the cache dir or nest into subdirs.
 pub fn is_safe_filename(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -25,7 +19,6 @@ pub fn is_safe_filename(name: &str) -> bool {
         && !std::path::Path::new(name).is_absolute()
 }
 
-/// Accept a `/`-separated relative path for nested sets, rejecting traversal.
 pub fn is_safe_relpath(name: &str) -> bool {
     if name.is_empty() || name.contains('\\') || std::path::Path::new(name).is_absolute() {
         return false;

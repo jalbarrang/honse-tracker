@@ -1,42 +1,3 @@
-//! Independent Training state, read from `Gallop.WorkIdleSingleModeData`.
-//!
-//! Independent Training is the game's `IdleSingleMode` feature: you send a
-//! trainee off, a real-world timer runs, and you get the run back when it
-//! lands. The screen that plays the montage is view 6600
-//! (`SceneDefine.ViewId.IdleSingleModePlayCut`).
-//!
-//! ```text
-//! WorkDataManager (singleton)
-//!   → get_IdleSingleModeData() → WorkIdleSingleModeData
-//!     → get_State() / get_StartTime() / get_EndTime()
-//!     → get_CharaId(), which despite the name is a *card* id (optional)
-//! ```
-//!
-//! # Why this and not the view transition
-//!
-//! `EndTime` is the same value the in-game gauge counts down
-//! (`PartsIdleSingleModeRemainTime.Initialize(totalTime, endTime, …)`), and it
-//! is known the moment the session starts. So the plugin can say *when* the
-//! training lands rather than only noticing *that* it landed — and it works
-//! from the home screen, from another mode, from anywhere, instead of only
-//! while the player happens to be watching the montage.
-//!
-//! # Why this read is allowed outside a settled turn
-//!
-//! Every other career read walks `WorkSingleModeData → HomeInfo/TurnInfo`,
-//! which is torn down and rebuilt across screen transitions — that is the
-//! use-after-free the honse-tracker plugin's lifecycle gate (`read_gate`) exists to avoid.
-//! This walk touches none of it: one singleton, one long-lived work-data
-//! object, three plain property getters, no master-data lookup. It still runs
-//! on the Unity main thread (see the plugin's `idle_training`), just without needing
-//! a settled career.
-//!
-//! That "no master-data lookup" is load-bearing, and was learned the hard way:
-//! [`read_trainee_greeting`] lives in this file but is deliberately *not* part
-//! of [`read_idle_session`], because calling it on the arming path — a screen
-//! transition into view 6600 — took the game down. It is safe on a quiet frame,
-//! which is when the plugin's `idle_training::resolve_greeting_if_safe` calls it.
-
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
@@ -45,53 +6,18 @@ use crate::compat::Sdk;
 use super::il2cpp::{call_i32, call_i64, call_obj};
 use super::master_string;
 
-/// `text_data` category 469: what the trainee says when Independent Training
-/// lands, one line per character.
-///
-/// This is the line the mobile client puts in its push notification, and it
-/// ships with the game rather than coming off the server — 125 rows covering
-/// every released character with room to spare, plain text with no markup or
-/// placeholders, and already in the player's language.
-///
-/// The number is `text_data.category` read straight out of `master.mdb`, which
-/// stores the same integer the `MasterString.Category` enum uses.
 const TRAINEE_LINE_CATEGORY: i32 = 469;
 
-/// `text_data` category 6: character display names, same index.
 const CHARA_NAME_CATEGORY: i32 = 6;
 
-/// The accessor naming the trainee on the session.
-///
-/// # It is a card id, whatever the name says
-///
-/// The game calls this `get_CharaId`, and it returns a *card* id — 101601, not
-/// 1016. Confirmed against a live session (build 2026-09-03) and against the
-/// career example in `docs/idle-career-format.example.json`, whose
-/// `chara_info.card_id` carries the same shape.
-/// `honse_career_meta::chara_id_from_card_id` takes the four leading digits
-/// when the character behind the outfit is what is wanted.
-///
-/// Bound optionally rather than with the other three getters: the countdown and
-/// the notification both work without it, so a rename on a game update should
-/// cost the trainee's name and nothing else.
 const TRAINEE_CARD_ID_GETTER: &str = "get_CharaId";
 
-/// `WorkIdleSingleModeData.PlayingState`.
-///
-/// Values are the C# declaration order (the dump carries names, not numbers),
-/// so an unrecognised one is kept rather than guessed at — every consumer
-/// treats it as "not running", which is the fail-closed answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdleState {
-    /// No Independent Training on record.
     Idle,
-    /// Running. `end_time` is when it lands.
     Playing,
-    /// The timer is up and the server has settled the result.
     Finished,
-    /// The result log has been read; the session is spent.
     LogChecked,
-    /// A value the game grew since this was written.
     Unrecognised(i32),
 }
 
@@ -107,7 +33,6 @@ impl IdleState {
         }
     }
 
-    /// Short label for the diagnostic panel.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -120,35 +45,14 @@ impl IdleState {
     }
 }
 
-/// What the trainee says when their session lands, and who is saying it.
-///
-/// `name` is optional and `line` is not: the line is the payload, and a
-/// character the name table has not caught up with is still worth quoting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraineeGreeting {
     pub name: Option<String>,
     pub line: String,
 }
 
-/// The trainee's completion line for `chara_id`, from the game's own text.
-///
-/// `chara_id` is a *chara* id (1016), not the card id the session reports —
-/// `honse_career_meta::chara_id_from_card_id` converts. `None` when the text
-/// table has no line for them, which is the answer for a character the client
-/// knows but this table has not been updated for.
-///
-/// # Not safe on the arming path
-///
-/// Calling this from the Independent Training poll when a session starts
-/// crashed the game (2026-09-03); the same call on the home screen a minute
-/// later is fine. It is the moment that matters, not the walk — see
-/// `idle_training::resolve_greeting_if_safe`, which waits for a quiet one.
-///
-/// Caller contract: Unity main thread.
 #[must_use]
 pub fn read_trainee_greeting(chara_id: i32) -> Option<TraineeGreeting> {
-    // SAFETY: master-data reads through resolved IL2CPP metadata; a bad pointer
-    // is contained here rather than taking the game down.
     match std::panic::catch_unwind(|| {
         master_string::text(TRAINEE_LINE_CATEGORY, chara_id).map(|line| TraineeGreeting {
             name: master_string::text(CHARA_NAME_CATEGORY, chara_id),
@@ -163,18 +67,11 @@ pub fn read_trainee_greeting(chara_id: i32) -> Option<TraineeGreeting> {
     }
 }
 
-/// One observation of the Independent Training slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdleSession {
     pub state: IdleState,
-    /// Unix second the session was started.
     pub start_time: i64,
-    /// Unix second the session lands on. This is what the in-game gauge counts
-    /// down to.
     pub end_time: i64,
-    /// The trained outfit out on the session — a *card* id, see
-    /// [`TRAINEE_CARD_ID_GETTER`]. `None` on a build that dropped the accessor;
-    /// the timer works either way, so this never gates anything.
     pub card_id: Option<i32>,
 }
 
@@ -184,13 +81,10 @@ struct Resolved {
     m_get_state: *const c_void,
     m_get_start_time: *const c_void,
     m_get_end_time: *const c_void,
-    /// [`TRAINEE_CARD_ID_GETTER`], when this build still has it.
     m_get_card_id: Option<*const c_void>,
 }
 
-// SAFETY: IL2CPP class/method pointers are stable for the process lifetime.
 unsafe impl Send for Resolved {}
-// SAFETY: IL2CPP class/method pointers are stable for the process lifetime.
 unsafe impl Sync for Resolved {}
 
 static RESOLVED: OnceLock<Resolved> = OnceLock::new();
@@ -240,17 +134,8 @@ fn try_resolve() -> Result<Resolved, &'static str> {
     Ok(resolved)
 }
 
-/// Read the current Independent Training slot.
-///
-/// `None` means the accessors are not resolvable yet (game runtime not up) or
-/// the game holds no session object — never "no session in progress", which is
-/// [`IdleState::Idle`].
-///
-/// Caller contract: Unity main thread.
 #[must_use]
 pub fn read_idle_session() -> Option<IdleSession> {
-    // SAFETY: all reads go through resolved IL2CPP metadata onto live objects;
-    // a bad pointer is contained here rather than taking the game down.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { inner() })) {
         Ok(session) => session,
         Err(_) => {
@@ -263,20 +148,15 @@ pub fn read_idle_session() -> Option<IdleSession> {
 unsafe fn inner() -> Option<IdleSession> {
     let resolved = ensure_resolved()?;
     let singleton = Sdk::get().get_singleton(resolved.wdm_klass)?.cast::<c_void>();
-    // SAFETY: 0-arg getter on the live WorkDataManager singleton.
     let idle = unsafe { call_obj(singleton, resolved.m_get_idle_data) };
     if idle.is_null() {
         return None;
     }
-    // `0` is discarded as "nobody out", which is also what an empty slot reads
-    // as. Nothing acts on this value; it is displayed and logged.
     let card_id = resolved.m_get_card_id.and_then(|method| {
-        // SAFETY: 0-arg Int32 getter resolved on this class, on a live instance.
         let value = unsafe { call_i32(idle, method) };
         (value != 0).then_some(value)
     });
 
-    // SAFETY: three 0-arg property getters on the live WorkIdleSingleModeData.
     unsafe {
         Some(IdleSession {
             state: IdleState::from_raw(call_i32(idle, resolved.m_get_state)),
@@ -299,8 +179,6 @@ mod tests {
         assert_eq!(IdleState::from_raw(3), IdleState::LogChecked);
     }
 
-    /// A value the game grows later must not silently read as a known state —
-    /// least of all as `Playing`, which is the one that arms a notification.
     #[test]
     fn unknown_state_is_kept_not_guessed() {
         assert_eq!(IdleState::from_raw(9), IdleState::Unrecognised(9));

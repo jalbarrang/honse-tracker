@@ -1,9 +1,3 @@
-//! The pages, as maud markup.
-//!
-//! Templates are Rust rather than files: the compiler checks the structure, and
-//! a field renamed in `career.rs` fails the build instead of rendering an empty
-//! cell nobody notices.
-
 use maud::{html, Markup, DOCTYPE};
 
 use crate::assets::Assets;
@@ -11,9 +5,6 @@ use crate::career::{Career, Entry, STAT_LABELS};
 
 const STYLE: &str = include_str!("style.css");
 
-// The art is hotlinked and the set is incomplete, so a miss is discovered by
-// the browser, not the server. A big image that fails becomes the blank
-// placeholder; a small badge that fails just goes away.
 const MISS: &str = "this.classList.add('blank')";
 const GONE: &str = "this.remove()";
 
@@ -171,8 +162,6 @@ fn section_supports(c: &Career, assets: &Assets) -> Markup {
                                 }
                                 @for (i, value) in s.gains.iter().enumerate() {
                                     @if *value != 0 {
-                                        // `{:+}` writes the sign either way, so a loss
-                                        // reads "-12" rather than "+-12".
                                         span.gain.loss[*value < 0] {
                                             span.k { (STAT_LABELS[i]) }
                                             span.v { (format!("{value:+}")) }
@@ -249,7 +238,6 @@ fn section_skills(c: &Career, assets: &Assets) -> Markup {
     }
 }
 
-/// A message page for the handful of ways a request can be wrong.
 pub fn message(title: &str, detail: &str) -> Markup {
     page(
         title,

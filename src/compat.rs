@@ -1,43 +1,22 @@
-//! Compatibility shim for the training-tracker plugin.
-//!
-//! Re-implements the SDK surface the tracker was authored against, delegating to
-//! `edge_sdk::Sdk` (IL2CPP / hooking / notifications / data_path) and
-//! `honse_services` (events, hotkeys, gametora, view_name).
-//!
-//! Public surface matches the fork `training_tracker/compat.rs` (`rg -n 'pub (unsafe )?fn'`).
-//! Method → provider mapping is recorded in `PORT_NOTES.md` for hiker facts (t-005).
-
 use std::ffi::{c_char, c_void, CStr};
 
 use edge_sdk::Sdk as EdgeSdk;
 
-// ── Re-exports so moved tracker files keep their `crate::compat::…` imports. ──
-// Fork ABI used `type Il2CppClass = c_void` (and friends). Keep that so moved
-// tracker code that casts through `*mut c_void` compiles without churn. Casts
-// to/from edge-sdk's opaque FFI structs happen only inside Sdk methods.
 pub type Il2CppClass = c_void;
 pub type Il2CppImage = c_void;
 pub type Il2CppObject = c_void;
 pub type MethodInfo = c_void;
 pub type FieldInfo = c_void;
 
-/// Host→plugin event ids (fork `legacy plugin ABI::event`).
 pub mod event {
     pub use honse_services::{FRAME, SHUTDOWN, VIEW_CHANGE};
-    /// Fired after the host reloads its config. `data` is null. (fork id; unused here)
     pub const CONFIG_RELOAD: u32 = 2;
-    /// Fired when a Single Mode (career) run becomes active. `data` is null.
     pub const CAREER_START: u32 = 5;
-    /// Fired when a Single Mode (career) run ends. `data` is null.
     pub const CAREER_END: u32 = 6;
-    /// Fired when the player submits a training command. Dropped in this port (t-003).
     pub const TRAINING_COMMAND: u32 = 7;
-    /// Fired once when the splash screen is first shown. `data` is null.
     pub const SPLASH_SHOWN: u32 = 8;
 }
 
-/// Host capability bitflags (fork `legacy plugin ABI::capability`).
-/// Single-version world: [`Sdk::has_capability`] always returns true.
 pub mod capability {
     pub const GUI: u64 = 1 << 0;
     pub const OVERLAY: u64 = 1 << 1;
@@ -46,13 +25,9 @@ pub mod capability {
     pub const DATA_PATHS: u64 = 1 << 4;
 }
 
-/// Event callback shape (fork `PluginEventFn`).
 pub type PluginEventFn = honse_services::EventFn;
 
-/// View-change payload (fork ABI).
 pub use honse_services::ViewChangeEvent;
-
-// ── Logging: forward to `log` (edge-sdk installs a log adapter). ──
 
 #[allow(unused_macros)]
 macro_rules! hlog_info {
@@ -78,7 +53,6 @@ macro_rules! hlog_trace {
     ($($arg:tt)*) => { ::log::trace!($($arg)*) };
 }
 
-/// Host API version. Single-version world: `at_least` is always true.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct ApiVersion(i32);
 
@@ -97,7 +71,6 @@ impl ApiVersion {
     }
 }
 
-/// Stateless façade over edge-sdk + honse-services. Obtained via [`Sdk::get`].
 #[derive(Clone, Copy)]
 pub struct Sdk;
 
@@ -114,16 +87,12 @@ impl Sdk {
     }
     #[must_use]
     pub fn version(&self) -> ApiVersion {
-        ApiVersion::new(3) // edge API VERSION; single-version world
+        ApiVersion::new(3)
     }
     #[must_use]
     pub fn has_capability(&self, _cap: u64) -> bool {
         true
     }
-
-    // ── IL2CPP (edge-sdk) ──
-    // Casts: fork ABI types are `c_void` aliases; edge-sdk uses opaque ZST structs.
-    // Pointer addresses are identical — only the Rust type name differs.
 
     #[must_use]
     pub fn resolve_symbol(&self, name: &str) -> Option<*mut c_void> {
@@ -169,13 +138,7 @@ impl Sdk {
         EdgeSdk::get().get_field_from_name(class.cast(), name).map(|p| p.cast())
     }
 
-    /// Read a field value into `out_value`.
-    ///
-    /// # Safety
-    /// `obj`, `field`, and `out_value` must be valid IL2CPP pointers with a size
-    /// matching the field type.
     pub unsafe fn get_field_value(&self, obj: *mut Il2CppObject, field: *mut FieldInfo, out_value: *mut c_void) {
-        // SAFETY: caller guarantees valid IL2CPP pointers; cast is address-preserving.
         unsafe { EdgeSdk::get().get_field_value(obj.cast(), field.cast(), out_value) };
     }
 
@@ -197,8 +160,6 @@ impl Sdk {
         EdgeSdk::get().free_il2cpp_string(ptr);
     }
 
-    // ── Hooking (edge-sdk) ──
-
     #[must_use]
     pub fn hook(&self, orig_addr: *mut c_void, hook_addr: *mut c_void) -> Option<*mut c_void> {
         EdgeSdk::get().hook(orig_addr, hook_addr)
@@ -208,8 +169,6 @@ impl Sdk {
         EdgeSdk::get().unhook(hook_addr)
     }
 
-    // ── Events (honse-services) ──
-
     pub fn on(&self, event_id: u32, callback: PluginEventFn, userdata: *mut c_void) -> u64 {
         honse_services::on(event_id, callback, userdata)
     }
@@ -217,8 +176,6 @@ impl Sdk {
     pub fn off(&self, handle: u64) {
         honse_services::off(handle);
     }
-
-    // ── Host services ──
 
     pub fn show_notification(&self, message: &str) -> bool {
         EdgeSdk::get().show_notification(message)
@@ -240,12 +197,10 @@ impl Sdk {
     }
 }
 
-/// Match the SDK helper used by the tracker's class dumper.
 #[allow(dead_code)]
 pub(crate) fn cstr_to_string(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
-    // SAFETY: caller passes a valid NUL-terminated C string from il2cpp.
     unsafe { CStr::from_ptr(ptr) }.to_str().ok().map(ToOwned::to_owned)
 }

@@ -1,9 +1,3 @@
-//! Per-frame job list driven by edge's present callback.
-//!
-//! `install_frame_source` registers one present callback that runs every job
-//! (e.g. the hotkey poll) and dispatches `FRAME`. Jobs are added via
-//! [`register_frame_job`].
-
 use std::ffi::c_void;
 
 use once_cell::sync::Lazy;
@@ -12,24 +6,16 @@ use parking_lot::Mutex;
 use crate::events::dispatch_frame;
 use edge_sdk::Sdk;
 
-/// A per-frame job. Called from the present callback before `FRAME` dispatch.
 pub type FrameJob = Box<dyn FnMut() + Send>;
 
 static FRAME_JOBS: Lazy<Mutex<Vec<FrameJob>>> = Lazy::new(|| Mutex::new(Vec::new()));
 static FRAME_SOURCE_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Append a job that runs every present tick (before `FRAME` event dispatch).
 pub fn register_frame_job(job: FrameJob) {
     FRAME_JOBS.lock().push(job);
 }
 
-/// Present trampoline: run jobs, then dispatch FRAME.
-///
-/// # Safety
-/// Called by the host on the render thread; `userdata` is unused (null).
 unsafe extern "C" fn present_trampoline(swapchain: *mut c_void, _userdata: *mut c_void) {
-    // First-present bootstrap: fire on-game-ready listeners + install the view
-    // poll once IL2CPP is up. No-op after the game-ready edge.
     crate::init::poll_bootstrap();
     {
         let mut jobs = FRAME_JOBS.lock();
@@ -37,16 +23,11 @@ unsafe extern "C" fn present_trampoline(swapchain: *mut c_void, _userdata: *mut 
             job();
         }
     }
-    // View-change gate signal (SceneManager.GetCurrentViewId diff).
     crate::view_hook::poll_view_change();
     dispatch_frame();
-    // Paint last, so a panel reads the state this frame's jobs just settled.
     crate::overlay::present(swapchain);
 }
 
-/// Register the edge present callback that drives the frame job list + FRAME events.
-///
-/// Idempotent: subsequent calls are no-ops. Requires `Api::init` / `Sdk` to be live.
 pub fn install_frame_source() {
     if FRAME_SOURCE_INSTALLED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -82,7 +63,6 @@ mod tests {
             }
         }
         assert_eq!(*order.lock(), vec![1, 2]);
-        // Leave jobs in place would pollute other tests — clear.
         FRAME_JOBS.lock().clear();
     }
 
@@ -102,7 +82,6 @@ mod tests {
         HITS.store(0, Ordering::Relaxed);
         let _h = events::on(FRAME, hit, std::ptr::null_mut());
 
-        // SAFETY: null userdata; trampoline only runs jobs + dispatch.
         unsafe { present_trampoline(std::ptr::null_mut(), std::ptr::null_mut()) };
         assert_eq!(HITS.load(Ordering::Relaxed), 1);
         events::dispatch_shutdown();

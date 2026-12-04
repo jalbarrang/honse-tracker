@@ -1,5 +1,3 @@
-//! Plugin lifecycle: `declare_plugin!` + services init + game-initialized hooks.
-
 use std::ffi::c_void;
 
 use edge_sdk::declare_plugin;
@@ -20,13 +18,8 @@ fn plugin_init() -> bool {
         env!("CARGO_PKG_VERSION")
     );
 
-    // Telemetry (fork gating: disabled unless telemetry.json enables it).
-    // Misconfiguration fails visibly-disabled: the DLL never posts requests the
-    // sidecar would reject forever, and the token itself is never logged.
     let sdk = Sdk::get();
     let telem_path = sdk.host_data_path("telemetry.json").or_else(|| {
-        // Fallback: hachimi_get_data_path may not be exposed by this host version.
-        // Try base_dir (the hachimi/ folder next to the game exe).
         let fallback = edge_sdk::Sdk::get().base_dir()?.join("telemetry.json");
         if fallback.exists() {
             hlog_info!(target: "training-tracker", "telemetry.json found via base_dir fallback: {}", fallback.display());
@@ -59,28 +52,16 @@ fn plugin_init() -> bool {
         }
     }
 
-    // Read before anything consults it. Hooks that depend on IL2CPP are
-    // applied later, at game-ready; this only decides what to apply.
     crate::config::load();
 
-    // (1) Services init: frame source and the game-ready bootstrap.
     honse_services::init(honse_services::InitOptions);
 
-    // Overlay panels. Registration only — the first paint happens on the
-    // first present, and each panel decides for itself whether it has
-    // anything true to draw.
     crate::ui::install();
 
-    // Event subscriptions (FRAME / VIEW_CHANGE / SHUTDOWN).
     hooks::subscribe_events();
 
-    // Tracker IL2CPP hooks + hosted-data sync once the game runtime is ready.
-    // Uses honse-services' present-driven game-ready signal, NOT edge's
-    // register_on_game_initialized (which never fires for load_libraries plugins
-    // when ui_scale==1.0 — see honse_services::init docs).
     honse_services::register_on_game_ready(on_game_initialized, std::ptr::null_mut());
 
-    // Warm GameTora catalog off-thread (may be empty until sync completes).
     std::thread::spawn(|| {
         if gametora_data::is_available() {
             hlog_info!(target: "training-tracker", "GameTora catalog ready");
@@ -92,7 +73,6 @@ fn plugin_init() -> bool {
         }
     });
 
-    // The plugin's own section of the Hachimi menu.
     crate::ui::menu::install();
 
     hlog_info!(target: "training-tracker", "Training Tracker ready");
@@ -100,9 +80,6 @@ fn plugin_init() -> bool {
     true
 }
 
-/// Install IL2CPP hooks + kick hosted-data sync once the game runtime is up.
-///
-/// The view hook is installed by `honse_services::init`'s own callback.
 unsafe extern "C" fn on_game_initialized(_userdata: *mut c_void) {
     if command_hooks::install() {
         hlog_info!(target: "training-tracker", "Career lifecycle hooks installed");
@@ -113,20 +90,16 @@ unsafe extern "C" fn on_game_initialized(_userdata: *mut c_void) {
 
     let settings = crate::config::read(|file| file.settings.clone());
 
-    // Only if asked for. `set_enabled` installs the hook on first use, so a
-    // config that leaves this off never patches the game at all.
     if settings.skip_race_skill_cutins {
         race_cutin::set_enabled(true);
     }
 
-    // (2) Hosted-data sync_all on a background thread post-game-initialized.
     let urls = crate::config::read(|file| file.hosted_data.clone());
     std::thread::spawn(move || {
         honse_services::sync_all_from_config(&urls, true);
     });
 }
 
-/// Windows `DllMain`: on detach, dispatch SHUTDOWN so hooks unhook before unload.
 #[cfg(target_os = "windows")]
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(_hinst: *mut c_void, reason: u32, _reserved: *mut c_void) -> i32 {

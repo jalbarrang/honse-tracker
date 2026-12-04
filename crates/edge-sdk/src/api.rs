@@ -1,5 +1,3 @@
-//! Resolved `HachimiGetApiFn` function pointers for every edge `get_api` name.
-
 use std::ffi::CString;
 
 use once_cell::sync::OnceCell;
@@ -8,7 +6,6 @@ use crate::ffi::{self, HachimiGetApiFn};
 
 static API: OnceCell<Api> = OnceCell::new();
 
-/// All 66 edge `get_api` entry points, resolved once at plugin init.
 pub struct Api {
     pub hachimi_instance: Option<ffi::Fn_hachimi_instance>,
     pub hachimi_get_interceptor: Option<ffi::Fn_hachimi_get_interceptor>,
@@ -79,7 +76,6 @@ pub struct Api {
 }
 
 impl Api {
-    /// Resolve every API name via `get_api` and store in the process-wide `OnceCell`.
     pub fn init(get_api: HachimiGetApiFn) {
         let api = Api {
             hachimi_instance: resolve(get_api, "hachimi_instance"),
@@ -149,18 +145,14 @@ impl Api {
             hachimi_get_base_dir: resolve(get_api, "hachimi_get_base_dir"),
             hachimi_get_data_path: resolve(get_api, "hachimi_get_data_path"),
         };
-        if API.set(api).is_err() {
-            // Already initialized — ignore (idempotent for tests / double-load).
-        }
+        let _ = API.set(api);
     }
 
-    /// Panic if `Api::init` has not been called.
     pub fn get() -> &'static Api {
         API.get()
             .expect("edge-sdk Api not initialized; call Api::init from hachimi_init_v3 first")
     }
 
-    /// Returns `None` before `Api::init`.
     pub fn try_get() -> Option<&'static Api> {
         API.get()
     }
@@ -172,10 +164,7 @@ fn resolve<T>(get_api: HachimiGetApiFn, name: &str) -> Option<T> {
     if ptr.is_null() {
         return None;
     }
-    // `T` is always a function-pointer type (same size as `*mut c_void`).
     debug_assert_eq!(std::mem::size_of::<T>(), std::mem::size_of::<*mut std::ffi::c_void>());
-    // SAFETY: edge's hachimi_get_api returns a function pointer of the type
-    // documented for `name` in plugin_api.rs. We cast to that exact Fn_* type.
     let typed = unsafe { std::mem::transmute_copy(&ptr) };
     Some(typed)
 }

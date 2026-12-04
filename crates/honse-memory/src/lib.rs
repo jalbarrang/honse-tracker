@@ -1,32 +1,3 @@
-//! Direct memory reader for career state via IL2CPP singleton chain.
-//!
-//! Reads character stats, turn info, and career state by walking:
-//! ```text
-//! WorkDataManager (singleton)
-//!   → get_SingleMode() → WorkSingleModeData
-//!     → get_Character() → WorkSingleModeCharaData
-//!       → get_Speed/Stamina/Power/Guts/Wiz/Hp/MaxHp/FanCount/...()
-//! ```
-//!
-//! All property getters return decrypted values (bypassing ObscuredInt).
-//!
-//! Moved out of the honse-tracker plugin so other Hachimi-Edge plugins can
-//! read the same state. IL2CPP access goes through `edge_sdk` (see `compat`).
-//!
-//! Organized by concern, re-exported flatly so `honse_memory::*` is the
-//! surface:
-//! - `chain` — lazy IL2CPP resolution, `get_chara_ptr`
-//! - `idle_training` — Independent Training slot (its own singleton walk)
-//! - `il2cpp` — low-level call/read primitives + `read_list_field`
-//! - `snapshot` — `CareerSnapshot` (stats, turns, training levels)
-//! - `skills` — acquired skills
-//! - `evaluations` — support-card friendship
-//! - `presentation` — motivation label/color mapping
-//! - `veterans` — trained characters, and the export schema they are read into
-//! - `song_catalog` — static Grand Live song data the Grand Live reader checks against
-//!
-//! The `#![allow(...)]` block is the part of the plugin's lint posture this
-//! code still trips; the code moved here unchanged.
 #![allow(
     clippy::missing_safety_doc,
     clippy::missing_transmute_annotations,
@@ -63,7 +34,6 @@ pub use evaluations::{read_evaluations, EvaluationInfo};
 pub use idle_training::{read_idle_session, read_trainee_greeting, IdleSession, IdleState, TraineeGreeting};
 pub use il2cpp::OBSCURED_FALSE;
 pub use presentation::mood_label;
-// Only referenced by a unit test now (the Training tab that used it was removed).
 pub use presentation::motivation_color;
 pub use reserve::{read_reserved_races, ReservedRace};
 pub use scenario::{reset_grand_masters, reset_next_song_observer};

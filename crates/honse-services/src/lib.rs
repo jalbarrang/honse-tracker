@@ -1,8 +1,3 @@
-//! Self-hosted services that upstream hachimi-edge does not expose to plugins.
-//!
-//! Layering: this crate depends on `edge-sdk`. `edge-sdk` must never depend on
-//! this crate (hiker law `sdk_depends_on_services`).
-
 pub mod config;
 pub mod event;
 pub mod events;
@@ -35,23 +30,18 @@ pub use view_hook::{
     current_view_id, install_view_poll, poll_view_change, set_view_poll_enabled, set_view_poll_hold, view_poll_active,
 };
 
-/// Unregister a handle from the hotkey registry.
 pub fn unregister(handle: u64) -> bool {
     hotkeys::unregister(handle)
 }
 
-/// Sync all hosted-data sets using URL overrides from a [`HostedDataUrls`] config block.
 pub fn sync_all_from_config(urls: &HostedDataUrls, notify: bool) {
     sync_all(urls.as_overrides(), notify);
 }
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Shared monotonic handle allocator for event subscriptions and hotkey registrations.
-/// `0` is reserved for failure / unused.
 static HANDLE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-/// Allocate a fresh non-zero registration handle.
 #[must_use]
 pub fn next_handle() -> u64 {
     HANDLE_COUNTER.fetch_add(1, Ordering::Relaxed)

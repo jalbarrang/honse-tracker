@@ -1,49 +1,24 @@
-//! Hand the run to torena-hub's Skill Planner, as a link.
-//!
-//! The wire format is torena-hub's, not ours: version 1 of
-//! `src/modules/skill-planner/share/ENCODING.md`, which
-//! `/skill-planner?planner=<code>` decodes on arrival. A writer only —
-//! [`tests::matches_the_typescript_encoder`] pins it to codes their encoder
-//! produced, which is what will catch the two drifting apart.
-//!
-//! [`request`] splits the work three ways because it has to: the click lands
-//! on the render thread, the reads are only valid on the Unity main thread,
-//! and opening a browser belongs on neither.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use honse_memory::{PlannerBasics, SkillTip};
 
 use crate::compat::Sdk;
 
-/// The wire format version this writes. Bump only alongside torena-hub.
 const VERSION: u8 = 1;
 
-/// "Studious" — the 10% skill-cost discount, which the planner calls Fast
-/// Learner. Confirmed against the game's own master data (`skill_data` row
-/// 201432, `text_data` category 47).
 const FAST_LEARNER_SKILL_ID: i32 = 201432;
 
-/// Encoding caps. Anything past them is dropped rather than wrapped, because
-/// the count fields cannot describe more.
 const MAX_OBTAINED: usize = 63;
 const MAX_CANDIDATES: usize = 127;
 
-/// Set while an export is in flight, so a double-click is one export.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// A skill offered with a hint discount, as the planner wants it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Candidate {
     pub skill_id: i32,
-    /// `0`–`5`; higher is a bigger discount.
     pub hint_level: u8,
 }
 
-/// One planner session, in the encoding's own field names.
-///
-/// Deliberately a plain data struct with no reader: it is built from a career,
-/// encoded, and thrown away.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlannerExport {
     pub card_id: i32,
@@ -52,14 +27,9 @@ pub struct PlannerExport {
     pub power: i32,
     pub guts: i32,
     pub wiz: i32,
-    /// The ten aptitude grades, in wire order: distance short/mile/middle/long,
-    /// ground turf/dirt, style nige/senko/sashi/oikomi.
     pub aptitudes: [i32; 10],
-    /// `1`–`5`, Front Runner through Runaway.
     pub strategy: i32,
-    /// `-2`–`+2`, Awful through Great. Encoded with the `+2` offset.
     pub mood: i32,
-    /// Skill points available to spend.
     pub budget: i32,
     pub fast_learner: bool,
     pub obtained_skills: Vec<i32>,
@@ -67,7 +37,6 @@ pub struct PlannerExport {
 }
 
 impl PlannerExport {
-    /// Encode to the URL-safe Base64 the planner's `?planner=` param takes.
     #[must_use]
     pub fn encode(&self) -> String {
         let mut bits = BitWriter::default();
@@ -82,9 +51,6 @@ impl PlannerExport {
             bits.write(clamp(apt, 0, 9), 4);
         }
 
-        // Out-of-range values take the decoder's own defaults rather than a
-        // clamp to the nearest end: an unknown strategy is Front Runner and an
-        // unknown mood is Great, both sides.
         bits.write(
             if (1..=5).contains(&self.strategy) {
                 self.strategy as u32
@@ -115,19 +81,12 @@ impl PlannerExport {
         bits.finish()
     }
 
-    /// The full planner URL for this session.
     #[must_use]
     pub fn url(&self, base: &str) -> String {
         format!("{}?planner={}", base.trim_end_matches('?'), self.encode())
     }
 }
 
-/// Assemble a session from the trainee plus what they have learned and been
-/// hinted at.
-///
-/// Aptitudes are sent per-field even though the planner collapses them to one
-/// value per group on import — the encoding has the room, and sending the real
-/// grades costs nothing.
 #[must_use]
 pub fn from_career(basics: &PlannerBasics, obtained_skills: Vec<i32>, tips: &[SkillTip]) -> PlannerExport {
     let apt = &basics.aptitudes;
@@ -164,9 +123,6 @@ pub fn from_career(basics: &PlannerBasics, obtained_skills: Vec<i32>, tips: &[Sk
     }
 }
 
-/// `RaceDefine.Motivation` is `1`–`5` (Awful through Great); the planner's mood
-/// is `-2`–`+2`. Anything outside the enum reads as Normal rather than as an
-/// invented extreme.
 fn mood_from_motivation(motivation: i32) -> i32 {
     if (1..=5).contains(&motivation) {
         motivation - 3
@@ -175,15 +131,7 @@ fn mood_from_motivation(motivation: i32) -> i32 {
     }
 }
 
-/// The style the runner is best at, as the planner's strategy id.
-///
-/// A career has no settled running style — it is chosen per race — so this is
-/// the honest guess rather than a reading. It only affects which skills the
-/// planner highlights, and the aptitudes it is derived from are sent alongside
-/// it, so a user who disagrees can change it in one click.
 fn strategy_from_aptitudes(apt: &honse_memory::Aptitudes) -> i32 {
-    // Front Runner, Pace Chaser, Late Surger, End Closer — the planner's own
-    // order, which is also the game's.
     let styles = [
         (1, apt.style_nige),
         (2, apt.style_senko),
@@ -196,27 +144,17 @@ fn strategy_from_aptitudes(apt: &honse_memory::Aptitudes) -> i32 {
         .map_or(1, |(id, _)| *id)
 }
 
-/// Kick off an export. Safe to call from the render thread (which is where a
-/// panel click lands): the reads are scheduled onto the Unity main thread, and
-/// the browser is opened from neither.
 pub fn request() {
     if RUNNING.swap(true, Ordering::AcqRel) {
         hlog_info!(target: "training-tracker", "Skill planner export already running");
         return;
     }
     if !Sdk::get().schedule_on_main_thread(export_cb) {
-        // Nothing was queued, so nothing will ever clear the flag.
         RUNNING.store(false, Ordering::Release);
         hlog_warn!(target: "training-tracker", "Skill planner: could not reach the main thread");
     }
 }
 
-/// Unity main thread: read the trainee as they are right now, then hand off.
-///
-/// Read fresh rather than reused from the panel, because the balance and the
-/// learned list are exactly what the last few clicks were changing. Only
-/// `WorkSingleModeCharaData` is touched — career-lifetime work data, not
-/// per-screen UI objects.
 extern "C" fn export_cb() {
     let chara = honse_memory::get_skills_chara_ptr();
     let basics = honse_memory::read_planner_basics();
@@ -229,7 +167,6 @@ extern "C" fn export_cb() {
     });
 }
 
-/// Encode, copy, open, and say what happened. Off the game's threads.
 fn finish(basics: Option<&PlannerBasics>, skills: Vec<i32>, tips: Option<&[SkillTip]>) {
     let sdk = Sdk::get();
     let Some(basics) = basics else {
@@ -239,9 +176,6 @@ fn finish(basics: Option<&PlannerBasics>, skills: Vec<i32>, tips: Option<&[Skill
     };
 
     let export = from_career(basics, skills, tips.unwrap_or_default());
-    // A plan priced without the discounts looks right and is wrong, so both
-    // ways of losing them are reported rather than left to the log: the list
-    // not reading at all, and it reading but matching no catalogue skill.
     let hints_lost = match tips {
         None => {
             hlog_warn!(target: "training-tracker", "Skill planner: hint list unreadable");
@@ -278,17 +212,10 @@ fn finish(basics: Option<&PlannerBasics>, skills: Vec<i32>, tips: Option<&[Skill
     });
 }
 
-/// Clamp into the range a field of the encoding can hold.
 fn clamp(value: i32, low: i32, high: i32) -> u32 {
     value.clamp(low, high) as u32
 }
 
-/// Big-endian bit packer with the encoding's URL-safe Base64 tail.
-///
-/// A port of torena-hub's `BitVector`, writer half only. Bits go in
-/// most-significant first, and the tail is zero-padded to a multiple of six —
-/// which is why a decoder has to guard on bits remaining rather than trust the
-/// length.
 #[derive(Default)]
 struct BitWriter {
     bits: Vec<u8>,
@@ -352,12 +279,6 @@ mod tests {
         }
     }
 
-    /// The contract with the other side of the link.
-    ///
-    /// Both codes were produced by torena-hub's own `encodeSkillPlanner`
-    /// (`src/modules/skill-planner/share/encoding.ts`) from these exact
-    /// sessions. If this fails, the two implementations have drifted and the
-    /// planner will read something other than what the game showed.
     #[test]
     fn matches_the_typescript_encoder() {
         let minimal = PlannerExport {
@@ -381,7 +302,6 @@ mod tests {
         );
     }
 
-    /// Out-of-range input must not shift every field after it.
     #[test]
     fn oversized_values_are_clamped_not_wrapped() {
         let wild = PlannerExport {
@@ -393,7 +313,6 @@ mod tests {
             mood: 17,
             ..PlannerExport::default()
         };
-        // Same length as the minimal payload: 159 bits either way.
         assert_eq!(wild.encode().len(), 27);
     }
 
@@ -412,16 +331,15 @@ mod tests {
             };
             200
         ];
-        // 159 + 63*20 + 127*23 = 4340 bits → 724 base64 characters.
         assert_eq!(export.encode().len(), 724);
     }
 
     #[test]
     fn motivation_maps_onto_the_planner_mood_range() {
-        assert_eq!(mood_from_motivation(1), -2); // Awful
-        assert_eq!(mood_from_motivation(3), 0); // Normal
-        assert_eq!(mood_from_motivation(5), 2); // Great
-        assert_eq!(mood_from_motivation(0), 0); // unread → Normal, not Awful
+        assert_eq!(mood_from_motivation(1), -2);
+        assert_eq!(mood_from_motivation(3), 0);
+        assert_eq!(mood_from_motivation(5), 2);
+        assert_eq!(mood_from_motivation(0), 0);
         assert_eq!(mood_from_motivation(9), 0);
     }
 
@@ -432,10 +350,8 @@ mod tests {
             style_nige: 5,
             ..Aptitudes::default()
         };
-        assert_eq!(strategy_from_aptitudes(&apt), 3); // Late Surger
+        assert_eq!(strategy_from_aptitudes(&apt), 3);
 
-        // A tie goes to the earlier style, so an unread career reads as Front
-        // Runner rather than as End Closer.
         let flat = Aptitudes::default();
         assert_eq!(strategy_from_aptitudes(&flat), 1);
     }

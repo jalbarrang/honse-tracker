@@ -1,44 +1,24 @@
-//! Reading the exported career files: what is on disk, and what one contains.
-//!
-//! The file is a [`CareerDocument`] — the shared crate owns its envelope, so
-//! this module never sees a raw file — and the payload inside it is a
-//! reflection dump of a server response, read as untyped JSON rather than
-//! modelled with structs. Naming every field would mean this crate breaking
-//! whenever the game adds one, and the whole point of dumping the response
-//! was to keep the parts nobody has decoded yet.
-//!
-//! What is modelled here is only what a page actually renders, each field
-//! looked up defensively so a payload that has moved on renders a dash instead
-//! of failing.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use honse_career_meta::CareerDocument;
 use serde_json::Value;
 
-/// One file in the careers directory, as the index page needs it.
 pub struct Entry {
-    /// The file name, which is also the URL segment.
     pub file: String,
-    /// `2026-09-01 22:07`, in the plugin's local time when it wrote the file.
     pub when: String,
     pub card_id: i64,
     pub trainee: Option<String>,
     pub chara_grade: i64,
-    /// Speed, Stamina, Power, Guts, Wit — the panel's order.
     pub stats: [i64; 5],
 }
 
-/// One career, as the detail page needs it.
 pub struct Career {
     pub file: String,
     pub when: String,
-    /// Which of the game's two callbacks produced it: `end` or `result`.
     pub callback: &'static str,
     pub plugin_version: String,
     pub card_id: i64,
-    /// From umdb when it is loaded; `None` leaves the page showing the id.
     pub trainee: Option<String>,
     pub chara_grade: i64,
     pub stats: [i64; 5],
@@ -65,7 +45,6 @@ pub struct Race {
 pub struct Support {
     pub card_id: i64,
     pub name: Option<String>,
-    /// Delta per main stat, in panel order. Negative for a loss.
     pub gains: [i64; 5],
 }
 
@@ -93,30 +72,14 @@ pub struct Condition {
     pub active: bool,
 }
 
-/// The five main stats, in the order the overlay uses them.
 pub const STAT_KEYS: [&str; 5] = ["speed", "stamina", "power", "guts", "wiz"];
 pub const STAT_LABELS: [&str; 5] = ["Speed", "Stamina", "Power", "Guts", "Wit"];
 
-// ---------------------------------------------------------------------------
-// Directory
-// ---------------------------------------------------------------------------
-
-/// Every career file across `dirs`, newest first.
-///
-/// The names are timestamp-prefixed, so lexical order is chronological and no
-/// file has to be opened to sort the list. A file that will not parse is
-/// skipped (with a note on stderr) rather than failing the page — one bad
-/// export must not hide the rest.
-///
-/// Several directories because the export folder moved: careers saved by an
-/// older build are still on disk under the old name, and the list is the wrong
-/// place to make someone notice a rename. A name found in more than one
-/// directory is taken from the earliest in `dirs`.
 pub fn list(dirs: &[PathBuf], umdb: &crate::umdb::Umdb) -> Vec<Entry> {
     let mut named: BTreeMap<String, PathBuf> = BTreeMap::new();
     for dir in dirs {
         let Ok(read) = std::fs::read_dir(dir) else {
-            continue; // no directory yet: nothing exported, not an error
+            continue;
         };
         for entry in read.flatten() {
             if entry.path().extension().is_none_or(|x| x != "json") {
@@ -148,12 +111,6 @@ pub fn list(dirs: &[PathBuf], umdb: &crate::umdb::Umdb) -> Vec<Entry> {
         .collect()
 }
 
-/// Resolve a URL segment to a file inside `dir`, or `None` if it tries to leave.
-///
-/// Two gates rather than one: the name may not contain a separator or `..` in
-/// the first place, and the resolved path must still be inside `dir`. The
-/// second alone would be enough on a well-behaved filesystem; the first is what
-/// makes the intent obvious.
 pub fn resolve(dirs: &[PathBuf], file: &str) -> Option<PathBuf> {
     if !file.ends_with(".json")
         || file.contains("..")
@@ -170,8 +127,6 @@ pub fn resolve(dirs: &[PathBuf], file: &str) -> Option<PathBuf> {
     })
 }
 
-/// One file as a document, or `None` with the reason on stderr. The file name
-/// is passed along because a pre-format file keeps its capture time there.
 pub fn read_document(path: &Path) -> Option<CareerDocument> {
     let text = std::fs::read_to_string(path).ok()?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -183,10 +138,6 @@ pub fn read_document(path: &Path) -> Option<CareerDocument> {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// One career
-// ---------------------------------------------------------------------------
 
 pub fn parse(file: &str, doc: &CareerDocument, umdb: &crate::umdb::Umdb) -> Career {
     let chara = chara_info(doc);
@@ -216,9 +167,6 @@ fn races(log: Option<&Value>) -> Vec<Race> {
         .map(|entry| {
             let h = entry.get("race_history");
             let turn = int(h, "turn");
-            // The export carries no scenario id, and every finale label this
-            // could pick is wrong for an idle run anyway; 0 means "not
-            // Trackblazer", which is the only branch that matters here.
             let (year, date) = honse_career_meta::turn_date(i32::try_from(turn).unwrap_or(0), 0);
             Race {
                 turn,
@@ -249,11 +197,6 @@ fn supports(log: Option<&Value>, umdb: &crate::umdb::Umdb) -> Vec<Support> {
         .collect()
 }
 
-/// The trainee's skills at the end of the run.
-///
-/// Read from `chara_info.skill_array`, which is where the response actually
-/// lists them — `progress_log_info.gain_skill_id_array` was empty in the only
-/// real export while `skill_array` held the learned skill and its level.
 fn skills(chara: Option<&Value>, umdb: &crate::umdb::Umdb) -> Vec<Skill> {
     array(chara, "skill_array")
         .iter()
@@ -302,15 +245,10 @@ fn conditions(log: Option<&Value>) -> Vec<Condition> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Field access
-// ---------------------------------------------------------------------------
-
 fn chara_info(doc: &CareerDocument) -> Option<&Value> {
     doc.response().pointer("/data/end_info/chara_info")
 }
 
-/// `2026-09-01 22:07`, as the plugin's clock read when it wrote the file.
 fn when(doc: &CareerDocument) -> String {
     doc.captured_at().format("%Y-%m-%d %H:%M").to_string()
 }
@@ -319,17 +257,11 @@ fn stats_of(chara: Option<&Value>) -> [i64; 5] {
     STAT_KEYS.map(|key| int(chara, key))
 }
 
-/// The five stats out of a `{sign, value}` gain block.
-///
-/// `sign` is the game's own negation flag. Every sample seen so far is `0`;
-/// `1` is read as a loss, which is the only reading that makes the field mean
-/// anything, but it has not been observed and is flagged in the README.
 fn signed_stats(gain: Option<&Value>) -> [i64; 5] {
     STAT_KEYS.map(|key| {
         let Some(field) = gain.and_then(|g| g.get(key)) else {
             return 0;
         };
-        // Either a bare number or the wrapper, depending on the field.
         let magnitude = field.as_i64().unwrap_or_else(|| int(Some(field), "value"));
         if int(Some(field), "sign") == 1 {
             -magnitude
@@ -349,10 +281,6 @@ fn array<'a>(parent: Option<&'a Value>, key: &str) -> &'a [Value] {
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }
-
-// ---------------------------------------------------------------------------
-// Labels
-// ---------------------------------------------------------------------------
 
 fn ground(v: i64) -> &'static str {
     match v {
@@ -390,13 +318,11 @@ mod tests {
     use honse_career_meta::{Callback, Source};
     use serde_json::json;
 
-    /// A document around `response`, stamped like the plugin would.
     fn document(response: Value) -> CareerDocument {
         let at = chrono::DateTime::parse_from_rfc3339("2026-09-01T22:07:52-04:00").expect("stamp");
         CareerDocument::capture(Source::new(Callback::End, "0.4.0"), at, response, Vec::new())
     }
 
-    /// The header line is the document's own stamp and source, not the file name's.
     #[test]
     fn the_header_comes_from_the_envelope() {
         let career = parse("renamed.json", &document(json!({})), &crate::umdb::Umdb::empty());
@@ -405,8 +331,6 @@ mod tests {
         assert_eq!(career.plugin_version, "0.4.0");
     }
 
-    /// The one gate that matters: a URL segment must not be able to name a file
-    /// outside the careers directory.
     #[test]
     fn traversal_is_refused() {
         let dirs = [std::env::temp_dir()];
@@ -435,9 +359,6 @@ mod tests {
         assert_eq!(stats[3], 0, "an absent stat is zero, not a failure");
     }
 
-    /// Skills live on the trainee, not in the progress log. Pinned because the
-    /// first version read the log's `gain_skill_id_array`, which is empty in a
-    /// real export, and rendered nothing without anyone noticing.
     #[test]
     fn skills_come_from_the_trainee() {
         let doc = document(json!({ "data": {
@@ -450,7 +371,6 @@ mod tests {
         assert_eq!(career.skills[0].level, 4);
     }
 
-    /// A payload that has moved on must render, not panic.
     #[test]
     fn an_empty_document_parses_to_an_empty_career() {
         let career = parse("x.json", &document(json!({})), &crate::umdb::Umdb::empty());

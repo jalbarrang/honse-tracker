@@ -1,5 +1,3 @@
-//! Full IL2CPP class enumeration for reverse-engineering diagnostics.
-
 use std::ffi::{c_char, c_void, CStr};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -52,7 +50,6 @@ struct DumpContext {
 impl DumpContext {
     fn resolve() -> Option<Self> {
         let sdk = Sdk::get();
-        // SAFETY: Resolved symbols are IL2CPP C API exports with the signatures declared here.
         Some(unsafe {
             Self {
                 domain_get: std::mem::transmute(sdk.resolve_symbol("il2cpp_domain_get")?),
@@ -78,21 +75,15 @@ impl DumpContext {
         if ptr.is_null() {
             return "?".to_string();
         }
-        // SAFETY: Pointer is a null-terminated static string from IL2CPP metadata.
         unsafe { CStr::from_ptr(ptr).to_str().unwrap_or("?").to_string() }
     }
 
-    /// Build a typed parameter list like `System.Int32 skillId, Gallop.SkillTips tips`.
-    /// Falls back gracefully on null names/types so a single bad entry never aborts the dump.
     fn method_signature(&self, method: *const c_void) -> String {
-        // SAFETY: `method` is a valid IL2CPP MethodInfo* from class method enumeration.
         let count = unsafe { (self.method_get_param_count)(method) };
         let mut parts = Vec::with_capacity(count as usize);
         for i in 0..count {
-            // SAFETY: `i` is in range [0, count) for this method's parameters.
             let type_ptr = unsafe { (self.method_get_param)(method, i) };
             let type_name = self.type_name(type_ptr);
-            // SAFETY: `i` is in range; returned pointer is a static metadata string or null.
             let name_ptr = unsafe { (self.method_get_param_name)(method, i) };
             let param_name = self.static_str(name_ptr);
             parts.push(format!("{} {}", type_name, param_name));
@@ -104,7 +95,6 @@ impl DumpContext {
         if type_ptr.is_null() {
             return "void".to_string();
         }
-        // SAFETY: `type_ptr` is from IL2CPP metadata. Returned string is allocated by IL2CPP.
         unsafe {
             let name_ptr = (self.type_get_name)(type_ptr);
             if name_ptr.is_null() {
@@ -117,11 +107,8 @@ impl DumpContext {
     }
 }
 
-/// Build a dotted name chain for nested classes (e.g. `MasterSkillData.SkillData`).
 fn qualified_name(ctx: &DumpContext, klass: *mut c_void) -> String {
-    // SAFETY: Class pointer is valid IL2CPP metadata.
     let name = ctx.static_str(unsafe { (ctx.class_get_name)(klass) });
-    // SAFETY: Class pointer is valid IL2CPP metadata.
     let declaring = unsafe { (ctx.class_get_declaring_type)(klass) };
     if declaring.is_null() || declaring == klass {
         return name;
@@ -148,10 +135,6 @@ pub fn dump_all_classes() {
     }
 }
 
-/// The .NET base class library assemblies. Introspecting some of their runtime
-/// types (e.g. `mscorlib` `MulticastDelegate`) segfaults the IL2CPP metadata
-/// APIs, and none of it is game code worth reverse-engineering. Skipping them
-/// lets the dump complete cleanly over every game assembly.
 fn is_bcl_image(name: &str) -> bool {
     matches!(name, "mscorlib.dll" | "netstandard.dll")
         || name.starts_with("System")
@@ -160,14 +143,12 @@ fn is_bcl_image(name: &str) -> bool {
 }
 
 fn dump_all_classes_inner(ctx: &DumpContext) -> std::io::Result<(PathBuf, usize, usize)> {
-    // SAFETY: IL2CPP runtime is initialized before plugin UI callbacks run.
     let domain = unsafe { (ctx.domain_get)() };
     if domain.is_null() {
         return Err(std::io::Error::other("il2cpp_domain_get returned null"));
     }
 
     let mut assembly_count = 0usize;
-    // SAFETY: Domain pointer is valid; IL2CPP writes the assembly count.
     let assemblies = unsafe { (ctx.domain_get_assemblies)(domain, &mut assembly_count) };
     if assemblies.is_null() {
         return Err(std::io::Error::other("il2cpp_domain_get_assemblies returned null"));
@@ -181,39 +162,32 @@ fn dump_all_classes_inner(ctx: &DumpContext) -> std::io::Result<(PathBuf, usize,
 
     let mut total_classes = 0usize;
     for assembly_idx in 0..assembly_count {
-        // SAFETY: `assemblies` points to an array of `assembly_count` assembly pointers.
         let assembly = unsafe { *assemblies.add(assembly_idx) };
         if assembly.is_null() {
             continue;
         }
-        // SAFETY: Assembly pointer is from IL2CPP domain enumeration.
         let image = unsafe { (ctx.assembly_get_image)(assembly) };
         if image.is_null() {
             continue;
         }
 
-        // SAFETY: Image pointer is valid IL2CPP metadata.
         let image_name = ctx.static_str(unsafe { (ctx.image_get_name)(image) });
         if is_bcl_image(&image_name) {
             writeln!(writer, "\n=== Assembly: {} (skipped: .NET BCL) ===", image_name)?;
             writer.flush()?;
             continue;
         }
-        // SAFETY: Image pointer is valid IL2CPP metadata.
         let class_count = unsafe { (ctx.image_get_class_count)(image) };
         total_classes += class_count;
 
         writeln!(writer, "\n=== Assembly: {} ({} classes) ===", image_name, class_count)?;
 
         for class_idx in 0..class_count {
-            // SAFETY: Class index is in range for this image.
             let klass = unsafe { (ctx.image_get_class)(image, class_idx) };
             if klass.is_null() {
                 continue;
             }
             dump_class(ctx, &mut writer, klass)?;
-            // Flush per class so a crash in IL2CPP introspection never discards
-            // prior output and the trailing class header pinpoints the culprit.
             writer.flush()?;
         }
     }
@@ -223,9 +197,7 @@ fn dump_all_classes_inner(ctx: &DumpContext) -> std::io::Result<(PathBuf, usize,
 }
 
 fn dump_class(ctx: &DumpContext, writer: &mut impl Write, klass: *mut c_void) -> std::io::Result<()> {
-    // Build qualified name including declaring type chain for nested classes.
     let qualified = qualified_name(ctx, klass);
-    // SAFETY: Class pointer is valid IL2CPP metadata.
     let namespace = ctx.static_str(unsafe { (ctx.class_get_namespace)(klass) });
 
     if namespace.is_empty() {
@@ -242,13 +214,11 @@ fn dump_fields(ctx: &DumpContext, writer: &mut impl Write, klass: *mut c_void) -
     let mut iter: *mut c_void = std::ptr::null_mut();
     let mut count = 0usize;
     loop {
-        // SAFETY: Iterator follows IL2CPP `void* iter = NULL` convention.
         let field = unsafe { (ctx.class_get_fields)(klass, &mut iter) };
         if field.is_null() {
             break;
         }
 
-        // SAFETY: FieldInfoCompat matches the leading IL2CPP FieldInfo fields used here.
         unsafe {
             let fi = &*(field as *const FieldInfoCompat);
             let field_name = ctx.static_str(fi.name);
@@ -275,7 +245,6 @@ fn dump_methods(ctx: &DumpContext, writer: &mut impl Write, klass: *mut c_void) 
             break;
         }
 
-        // SAFETY: MethodInfoCompat matches the leading IL2CPP MethodInfo fields used here.
         unsafe {
             let mi = &*(method as *const MethodInfoCompat);
             let method_name = ctx.static_str(mi.name);

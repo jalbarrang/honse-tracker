@@ -1,13 +1,3 @@
-//! Career evaluation (Rating) → rank-badge label table.
-//!
-//! The training-screen evaluation value maps to a badge tier on the full
-//! G → LS24 ladder. Thresholds mirror UmaTools' `RATING_BADGE_MINIMA`
-//! (js/rating-shared.js): https://github.com/daftuyda/UmaTools — the same
-//! number the game shows, so we map it directly instead of parsing master data.
-//!
-//! Ascending by `min`; `rank_label` returns the highest entry whose `min <= value`.
-
-/// (min_rating, label), ascending. Generated from UmaTools RATING_BADGE_MINIMA.
 pub const RANK_BADGES: &[(i32, &str)] = &[
     (0, "G"),
     (300, "G+"),
@@ -309,8 +299,6 @@ pub const RANK_BADGES: &[(i32, &str)] = &[
     (190400, "LS24"),
 ];
 
-/// Highest badge label whose threshold is `<= value`. `value` is the live
-/// evaluation point total captured from the training screen.
 pub fn rank_label(value: i32) -> &'static str {
     let mut label = RANK_BADGES[0].1;
     for &(min, name) in RANK_BADGES {

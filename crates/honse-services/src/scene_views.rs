@@ -1,36 +1,5 @@
-//! Screen identity: `Gallop.SceneDefine.ViewId` observations, normalized.
-//!
-//! This module answers exactly one question — *which screen is this?* — and
-//! deliberately says nothing about what that should mean. Read permission and
-//! panel visibility are policy, they disagree with each other, and they live in
-//! the tracker's `read_gate`.
-//!
-//! # Why identity is separate from policy
-//!
-//! The previous design mapped ids straight onto behavioural buckets
-//! (`Concert`, `Race`, …). That threw the screen's identity away at the first
-//! step, so a miscategorised id was invisible: view 1620 was labelled `Concert`
-//! and hid the HUD for months while actually being the Techniques Shop, and
-//! 1400 was labelled `Race` while actually being the Skills Shop. Neither could
-//! be spotted from a log, because by the time anything was logged the identity
-//! was gone.
-//!
-//! Here the id maps to *what it is*. A wrong policy is now an argument about
-//! one match arm rather than a lie baked into the identity.
-//!
-//! # Adding a screen
-//!
-//! Add a variant and a [`VIEWS`] row. The policy match in `read_gate` is
-//! exhaustive, so it will not compile until the new screen's behaviour is
-//! decided — which is the point. Names come from manual in-game observation on
-//! the Windows/Steam build.
-
 use std::ffi::CStr;
 
-/// A game screen, identified. One variant per catalogued view id.
-///
-/// `#[repr(u8)]` so [`View::label`] can find its own row without needing
-/// `PartialEq` in const context.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum View {
@@ -64,16 +33,10 @@ pub enum View {
     DailyLegendRaceSingle,
     DailyLegendRacePaddock,
     ConcertTheaterHome,
-    /// An id with no row below. Never assume it is harmless — policy fails
-    /// closed on it, and it should be catalogued rather than left here.
     #[default]
     Unknown,
 }
 
-/// The single id ↔ screen ↔ label table.
-///
-/// NUL-terminated labels so the host can hand a stable `'static` pointer
-/// straight to plugins over FFI.
 const VIEWS: &[(i32, View, &CStr)] = &[
     (1, View::Launch, c"General - Launch"),
     (2, View::PressStart, c"General - Press Start"),
@@ -112,10 +75,6 @@ const VIEWS: &[(i32, View, &CStr)] = &[
 ];
 
 impl View {
-    /// Identify a raw `SceneManager.GetCurrentViewId()` observation.
-    ///
-    /// Uncatalogued ids become [`View::Unknown`]; this function makes no
-    /// judgement about what that should mean.
     #[must_use]
     pub const fn from_id(view_id: i32) -> Self {
         let mut i = 0;
@@ -128,7 +87,6 @@ impl View {
         Self::Unknown
     }
 
-    /// The view id this screen is observed as, or `None` for [`View::Unknown`].
     #[must_use]
     pub const fn id(self) -> Option<i32> {
         let mut i = 0;
@@ -141,22 +99,15 @@ impl View {
         None
     }
 
-    /// Human-readable label, or `None` for [`View::Unknown`].
     #[must_use]
     pub fn label(self) -> Option<&'static str> {
         self.label_cstr().and_then(|c| c.to_str().ok())
     }
 
-    /// Every catalogued screen, in table order. Excludes [`View::Unknown`],
-    /// which is the absence of a row rather than a screen.
-    ///
-    /// Exists so tests can cover the whole table without keeping a second list
-    /// in step with this one — the drift that produced the original bug.
     pub fn catalogued() -> impl Iterator<Item = Self> {
         VIEWS.iter().map(|&(_, view, _)| view)
     }
 
-    /// Label as a C string, for handing over FFI.
     #[must_use]
     pub const fn label_cstr(self) -> Option<&'static CStr> {
         let mut i = 0;
@@ -170,13 +121,11 @@ impl View {
     }
 }
 
-/// Label for a known view id as a C string, if catalogued.
 #[must_use]
 pub fn view_name_cstr(view_id: i32) -> Option<&'static CStr> {
     View::from_id(view_id).label_cstr()
 }
 
-/// Label for a known view id, if catalogued.
 #[must_use]
 pub fn view_name(view_id: i32) -> Option<&'static str> {
     View::from_id(view_id).label()
@@ -202,8 +151,6 @@ mod tests {
         assert!(View::Unknown.id().is_none());
     }
 
-    /// The two screens whose misidentification hid the HUD. Named here so a
-    /// future edit that reverts them fails loudly.
     #[test]
     fn the_two_shops_are_shops() {
         assert_eq!(View::from_id(1620), View::GrandConcertTechniquesShop);

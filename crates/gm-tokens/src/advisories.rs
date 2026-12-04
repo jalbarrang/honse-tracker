@@ -3,14 +3,12 @@ use crate::state::RunSnapshot;
 use crate::tables;
 use serde::Serialize;
 
-/// Advisory severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum AdvisoryKind {
     Info,
     Warning,
 }
 
-/// One piece of advice; hosts decide how to display it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Advisory {
     pub kind: AdvisoryKind,
@@ -31,7 +29,6 @@ fn warning(message: impl Into<String>) -> Advisory {
     }
 }
 
-/// The guide's rules of thumb for this snapshot, as plain data.
 pub fn evaluate(snapshot: &RunSnapshot) -> Vec<Advisory> {
     let mut out: Vec<Advisory> = Vec::new();
 

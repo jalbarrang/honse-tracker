@@ -1,34 +1,3 @@
-//! Browse the Independent Training careers the plugin exports.
-//!
-//! ```text
-//! cargo run -p career-viewer
-//! → http://127.0.0.1:4173
-//! ```
-//!
-//! # Why this is a crate and not the Node app it replaces
-//!
-//! The rank ladder, the stat-rank sprites, the career calendar and the
-//! condition names all already existed in Rust, tested by this workspace's CI.
-//! A viewer in another language meant a second hand-written copy of those
-//! tables that nothing checked and that would drift the first time a condition
-//! id was added. They live in `honse-career-meta` now and both readers share
-//! them, which is the actual reason this moved — not tidiness about languages.
-//!
-//! It is deliberately outside `default-members`, so `cargo build --release` —
-//! what the deploy script runs — never compiles a web stack to ship a plugin.
-//!
-//! # Where the art and names come from
-//!
-//! hakuraku.moe. Pages link straight to its images, and its `umdb.json` is
-//! downloaded once a day into a local cache for the name lookups. Nothing from
-//! that site is checked in, and no checkout of it is needed.
-//!
-//! # Configuration
-//!
-//! - `CAREERS_DIR` — where the plugin wrote exports
-//! - `HAKURAKU_URL` — the site to take art and names from, for a mirror
-//! - `PORT`
-
 mod assets;
 mod career;
 mod umdb;
@@ -47,8 +16,6 @@ use axum::Router;
 use assets::Assets;
 
 struct App {
-    /// Every directory careers are read from, in priority order: the current
-    /// one first, then the folder older builds wrote to.
     careers_dirs: Vec<PathBuf>,
     assets: Assets,
     umdb: umdb::Umdb,
@@ -63,8 +30,6 @@ async fn main() {
         .unwrap_or_else(|| Assets::DEFAULT_BASE.to_string());
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4173);
 
-    // Say what is missing at startup rather than rendering an empty page and
-    // leaving someone to guess where it looked.
     if !careers_dirs.iter().any(|d| d.is_dir()) {
         eprintln!(
             "note: no careers directory at {} (set CAREERS_DIR)",
@@ -72,8 +37,6 @@ async fn main() {
         );
     }
 
-    // Names are a convenience, so no database — offline on a first run, say —
-    // degrades to raw ids rather than refusing to start.
     let cache = umdb::default_cache();
     let umdb = umdb::Umdb::fetch(&base, &cache).unwrap_or_else(|| {
         eprintln!("note: no umdb available; ids will show unresolved");
@@ -124,12 +87,6 @@ fn env_path(key: &str) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
-/// Where the plugin wrote exports by default — the viewer reads them with the
-/// same rule, from the shared crate, so the two cannot disagree.
-///
-/// The old `SavedIdleCareers` folder comes along behind it: the export folder
-/// moved, nothing moved the files that were already in it, and a run someone
-/// saved last month should not vanish from the list because of a rename.
 fn default_careers_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return vec![PathBuf::from("idle-careers")];
@@ -153,8 +110,6 @@ async fn detail(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> 
     Html(view::career(&parsed, &app.assets).into_string()).into_response()
 }
 
-/// The document as the plugin would write it today — so a pre-format file is
-/// served lifted into the envelope, the same as any other.
 async fn raw(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> Response {
     let Some(doc) = load(&app, &file) else {
         return not_found(&file);
@@ -165,16 +120,10 @@ async fn raw(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> Res
     }
 }
 
-/// Resolve and read, or `None` — the two failures a caller can do nothing
-/// different about, so they collapse into one answer.
 fn load(app: &App, file: &str) -> Option<honse_career_meta::CareerDocument> {
     career::read_document(&career::resolve(&app.careers_dirs, file)?)
 }
 
-/// One answer for "refused" and "absent" alike.
-///
-/// Telling them apart would confirm which names exist to anyone poking at the
-/// URL, and the honest answer to both is the same: there is no such career.
 fn not_found(file: &str) -> Response {
     let body = view::message("No such career", &format!("Nothing readable at {file}.")).into_string();
     (StatusCode::NOT_FOUND, Html(body)).into_response()

@@ -1,10 +1,3 @@
-//! Conversions from the tracker's in-memory career state to telemetry protobuf,
-//! plus the publish entry point called from `career_poll`'s settled-turn
-//! capture callback.
-//!
-//! Pure data mapping over already-read structs — no IL2CPP access here. Every
-//! call is a cheap no-op when telemetry is disabled.
-
 use hachimi_telemetry::pb;
 use honse_memory::{
     AcquiredSkillInfo, Aptitudes, CareerSnapshot, EvaluationInfo, GmState, GrandLivePerformance, ReservedRace,
@@ -13,11 +6,6 @@ use honse_memory::{
 
 const SOURCE: &str = "training-tracker";
 
-/// Borrowed inputs for one atomic settled-turn capture. The caller creates the
-/// idempotency key (`capture_id`) and timestamp once (`career_poll` derives
-/// the id from the career epoch plus a content fingerprint); the encoded body
-/// built from them is retained unchanged across delivery retries, so the
-/// sidecar can dedupe replays on `capture_id`.
 pub struct SettledTurnInput<'a> {
     pub capture_id: &'a str,
     pub captured_at_ms: u64,
@@ -29,8 +17,6 @@ pub struct SettledTurnInput<'a> {
     pub reserved_races: &'a [ReservedRace],
 }
 
-/// Build one atomic `SettledTurn` payload from already-read career state. Pure
-/// mapping — no IL2CPP access, no I/O — so it is fully unit-testable.
 #[must_use]
 pub fn settled_turn_to_pb(input: &SettledTurnInput<'_>) -> pb::SettledTurn {
     let placements = input.snapshot.map(|s| &s.partner_placements);
@@ -49,12 +35,6 @@ pub fn settled_turn_to_pb(input: &SettledTurnInput<'_>) -> pb::SettledTurn {
     }
 }
 
-/// Publish one already-built atomic settled turn (snapshot + extras in a
-/// single envelope). Never blocks; a cheap no-op when telemetry is disabled.
-/// The capture callback builds the payload first so it can fingerprint the
-/// content for deduplication before deciding to publish. The legacy split
-/// `CareerSnapshot`/`CareerExtras` envelopes are no longer emitted (the
-/// sidecar only accepts `settled_turn`); the proto variants remain decodable.
 pub fn publish_settled_turn(turn: pb::SettledTurn) {
     if !hachimi_telemetry::is_enabled() {
         return;
@@ -116,8 +96,6 @@ fn career_to_pb(s: &CareerSnapshot) -> pb::CareerSnapshot {
     }
 }
 
-/// Serialize the scenario-specific state to JSON. Empty string when none.
-/// The scenario types don't derive Serialize, so build the JSON explicitly.
 fn scenario_state_json(state: Option<&ScenarioState>) -> String {
     match state {
         None => String::new(),
@@ -127,9 +105,6 @@ fn scenario_state_json(state: Option<&ScenarioState>) -> String {
     }
 }
 
-/// The Grand Masters run, as the crate replays it. The event log is the whole
-/// state of a run, but it is left out here: it only grows, and telemetry is sent
-/// once per settled turn.
 #[allow(clippy::disallowed_methods)]
 fn grand_masters_json(state: &GmState) -> serde_json::Value {
     serde_json::json!({
@@ -149,13 +124,11 @@ fn grand_live_json(perf: &GrandLivePerformance) -> serde_json::Value {
         "vocal": perf.tokens.vocal,
         "visual": perf.tokens.visual,
         "mental": perf.tokens.mental,
-        // The ceiling rises during a run, so a token value is only meaningful
-        // alongside the cap it was measured against.
         "cap": perf.caps.dance,
     })
 }
 
-#[allow(clippy::disallowed_methods)] // serde_json::json! expands to internal unwrap()
+#[allow(clippy::disallowed_methods)]
 fn trackblazer_json(shop: &TrackblazerShop) -> serde_json::Value {
     let items: Vec<serde_json::Value> = shop
         .items
@@ -301,9 +274,6 @@ mod tests {
         assert_eq!(extras.reserved_races[1].program_id, 1002);
     }
 
-    /// One atomic mapping must carry every field that previously crossed two
-    /// independent envelopes: the full snapshot channel, the full extras
-    /// channel, and the snapshot->extras `partner_placements` coupling.
     #[test]
     fn settled_turn_binds_snapshot_and_extras_atomically() {
         let mut snap = CareerSnapshot {
@@ -337,8 +307,6 @@ mod tests {
         snap.per_facility_bond_pressure = [0.1, 0.0, 0.5, 0.0, 0.0];
         snap.evaluation_value = Some(15000);
         snap.chara_effect_ids = vec![7, 8];
-        // Coupling that used to cross the two envelopes: extras evaluations pull
-        // facility/pressure from the snapshot's partner placements.
         snap.partner_placements.insert(9, (2, 0.75));
 
         let skills = [AcquiredSkillInfo {
@@ -370,11 +338,9 @@ mod tests {
             reserved_races: &reserved,
         });
 
-        // Caller-supplied identity is passed through untouched.
         assert_eq!(turn.capture_id, "career-1-turn-24");
         assert_eq!(turn.captured_at_ms, 1_700_000_000_000);
 
-        // Snapshot channel fields.
         let s = turn.snapshot.as_ref().expect("snapshot present");
         assert!(s.is_playing);
         assert_eq!(s.current_turn, 24);
@@ -398,7 +364,6 @@ mod tests {
         assert!(s.scenario_state_json.is_empty());
         assert_eq!(s.chara_effect_ids, vec![7, 8]);
 
-        // Extras channel fields, in the same payload.
         let e = turn.extras.as_ref().expect("extras present");
         assert_eq!(e.skills.len(), 1);
         assert_eq!((e.skills[0].master_id, e.skills[0].level), (200, 1));
@@ -407,14 +372,12 @@ mod tests {
         assert_eq!(e.deck[1].support_card_id, 30002);
         assert_eq!(e.reserved_races.len(), 1);
         assert_eq!(e.reserved_races[0].program_id, 1001);
-        // The cross-envelope coupling now resolves inside one payload.
         assert_eq!(e.evaluations.len(), 1);
         assert_eq!(e.evaluations[0].target_id, 9);
         assert_eq!(e.evaluations[0].training_facility, Some(2));
         assert_eq!(e.evaluations[0].bond_pressure, Some(0.75));
     }
 
-    /// Without a snapshot the payload still forms, with extras standalone.
     #[test]
     fn settled_turn_without_snapshot_keeps_extras() {
         let turn = settled_turn_to_pb(&SettledTurnInput {

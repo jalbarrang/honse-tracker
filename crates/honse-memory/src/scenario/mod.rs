@@ -1,21 +1,3 @@
-//! Per-scenario live state, dispatched by the active scenario's raw master ID.
-//!
-//! `WorkSingleModeCharaData.get_ScenarioId()` returns the `single_mode_scenario.id`
-//! value, **not** release order (`sort_id`). The current Global build maps:
-//!
-//! | Raw ID | IL2CPP `ScenarioId` | Global name |
-//! |---:|---|---|
-//! | 1 | `URA` | The Beginning: URA Finale |
-//! | 2 | `TeamRace` | Unity Cup: Shine On, Team Spirit! (Aoharu) |
-//! | 3 | `Live` | Brighter Together: Our Grand Concert (Grand Live) |
-//! | 4 | `Free` | Trackblazer: Start of the Climax (Make a New Track) |
-//! | 5 | `Venus` | Grandmasters: Legacies Immortal |
-//!
-//! IDs 3 and 4 are intentionally opposite their release `sort_id` values: Grand
-//! Live has `(id=3, sort_id=4)` and Trackblazer has `(id=4, sort_id=3)`. Dispatch
-//! must therefore never use release order, probe order, or work-object presence.
-//! See `docs/scenario-ids.md` for the build evidence and reproducible SQL.
-
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -32,22 +14,13 @@ pub use grand_masters::GmState;
 pub use items::Worth;
 pub use trackblazer::{TrackblazerOwnedItem, TrackblazerShop, TrackblazerShopItem};
 
-/// Live scenario-specific state for the active run, if it is a supported scenario.
 #[derive(Debug, Clone)]
 pub enum ScenarioState {
-    /// Trackblazer / Make a New Track — RaceCoin shop readout.
     Trackblazer(TrackblazerShop),
-    /// Grand Live / Our Grand Concert — performance points.
     GrandLive(GrandLivePerformance),
-    /// Grand Masters / Legacies Immortal — the token tree and its advisories.
-    ///
-    /// Boxed: the replayed run is ~700 bytes (the predicted tree is arrays of
-    /// nodes), against ~100 for the other variants, and this enum travels inside
-    /// every cloned snapshot.
     GrandMasters(Box<GmState>),
 }
 
-/// Scenario identity decoded from `single_mode_scenario.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScenarioKind {
     Ura,
@@ -82,7 +55,6 @@ impl ScenarioKind {
     }
 }
 
-/// Reader selected for a raw scenario ID. Unsupported scenarios fail closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScenarioReader {
     GrandLive,
@@ -112,8 +84,6 @@ const fn reader_for(scenario: ScenarioKind) -> ScenarioReader {
 }
 
 fn log_dispatch(raw_scenario_id: i32, scenario: ScenarioKind, reader: ScenarioReader) {
-    // Scenario identity is stable within a career. Log once per observed raw-ID
-    // change so runtime evidence is visible without one line per capture.
     static LAST_LOGGED_ID: AtomicI32 = AtomicI32::new(i32::MIN);
     if LAST_LOGGED_ID.swap(raw_scenario_id, Ordering::Relaxed) != raw_scenario_id {
         hlog_info!(
@@ -125,12 +95,6 @@ fn log_dispatch(raw_scenario_id: i32, scenario: ScenarioKind, reader: ScenarioRe
     }
 }
 
-/// Read scenario-specific state from `WorkSingleModeCharaData` (`chara`) and
-/// `WorkSingleModeData` (`wsmd`). `raw_scenario_id` comes from the character's
-/// `get_ScenarioId()` getter, `turn` from `WorkSingleModeData`'s own turn field.
-///
-/// There is deliberately no reader fallback: a selected reader returning `None`
-/// stays `None`, and an unknown/unsupported ID never probes either reader.
 pub(super) fn read_scenario_state(
     chara: *mut c_void,
     wsmd: *mut c_void,
@@ -142,19 +106,11 @@ pub(super) fn read_scenario_state(
     log_dispatch(raw_scenario_id, scenario, reader);
 
     match reader {
-        ScenarioReader::GrandLive => {
-            // SAFETY: `wsmd` is a valid non-null IL2CPP object.
-            unsafe { grand_live::read_performance(wsmd) }.map(ScenarioState::GrandLive)
-        }
-        // The Venus reader is a session, not a read: it needs `chara` for the
-        // scenario object and the turn to stamp what the delta produced.
+        ScenarioReader::GrandLive => unsafe { grand_live::read_performance(wsmd) }.map(ScenarioState::GrandLive),
         ScenarioReader::GrandMasters => {
             grand_masters::observe(chara, turn).map(|state| ScenarioState::GrandMasters(Box::new(state)))
         }
-        ScenarioReader::Trackblazer => {
-            // SAFETY: `chara` is a valid non-null IL2CPP object.
-            unsafe { trackblazer::read_shop(chara) }.map(ScenarioState::Trackblazer)
-        }
+        ScenarioReader::Trackblazer => unsafe { trackblazer::read_shop(chara) }.map(ScenarioState::Trackblazer),
         ScenarioReader::Unsupported => None,
     }
 }
@@ -204,7 +160,6 @@ mod tests {
         )) {
             let scenario = ScenarioKind::from_raw(raw);
             prop_assert_eq!(reader_for(scenario), ScenarioReader::Unsupported);
-            // Null pointers prove the unsupported path does not probe either IL2CPP reader.
             prop_assert!(read_scenario_state(std::ptr::null_mut(), std::ptr::null_mut(), raw, 0).is_none());
         }
     }

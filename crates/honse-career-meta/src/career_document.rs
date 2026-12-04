@@ -1,64 +1,10 @@
-//! The saved career file: one Independent Training result, as the plugin
-//! writes it and the career viewer reads it.
-//!
-//! # The shape
-//!
-//! An envelope that is ours around a payload that is the game's, with a hard
-//! line between the two. `docs/idle-career-format.example.json` is a complete
-//! file; the tests here read it, so it cannot drift from the code.
-//!
-//! ```json
-//! {
-//!   "format": "honse-tracker/idle-career",
-//!   "format_version": 1,
-//!   "captured_at": "2026-09-02T01:24:56-04:00",
-//!   "source": { "plugin_version": "0.4.0", "callback": "end",
-//!               "response_type": "IdleSingleModeEndResponse" },
-//!   "vet": { "trained_chara_id": 4021, "...": "..." },
-//!   "unreadable": [],
-//!   "response": { "data": { "end_info": {}, "progress_log_info": {} } }
-//! }
-//! ```
-//!
-//! Everything under `response` is the game's own object, verbatim: its key
-//! names, its types, its nulls. No ids resolved, no enums spelled out — that
-//! is the viewer's job, and doing it here would make the file drift from the
-//! API it claims to mirror. Everything outside `response` is ours, and new
-//! metadata goes there, never inside the payload.
-//!
-//! Two departures from "verbatim", both of which a reader has to know:
-//!
-//! - Account ids are stripped at every depth before the file is written. A
-//!   folder of these is for analysis and may be shared.
-//! - A branch the reflection walk could not read is `null` in the payload,
-//!   and its JSON pointer and the reason are listed under `unreadable`. A
-//!   parser gets a valid null where it expected a value, and the explanation
-//!   lives in one place at the top instead of as a marker string inside.
-//!
-//! `format_version` is bumped only when a reader written for the old number
-//! would misread the new file. Adding an envelope key is not that.
-//!
-//! # Why one module owns both directions
-//!
-//! The plugin used to write these and the viewer reads them. With the format
-//! in one place, a change to it is one change; with it in both crates' heads,
-//! the viewer breaks the first time the format moves a key. [`CareerDocument`] is
-//! the whole interface either side needs, and the round-trip test at the bottom
-//! is the contract between them.
-
 use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The `format` string every file of this shape carries.
 pub const FORMAT: &str = "honse-tracker/idle-career";
-/// The version this code writes and the newest it reads.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// Which of the game's two result callbacks produced a file.
-///
-/// `End` fires when a run is finalised; `Result` when its log is opened later.
-/// Same payload shape either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Callback {
@@ -75,8 +21,6 @@ impl Callback {
         }
     }
 
-    /// The game's own type for the response this callback receives — the name
-    /// a reader would look for in the client to learn what the fields mean.
     #[must_use]
     pub fn response_type(self) -> &'static str {
         match self {
@@ -86,7 +30,6 @@ impl Callback {
     }
 }
 
-/// What produced a file: which plugin build, and which callback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub plugin_version: String,
@@ -105,43 +48,28 @@ impl Source {
     }
 }
 
-/// One branch of the payload the reflection walk had to give up on. The
-/// payload holds `null` at `at`; this says why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unreadable {
-    /// A JSON pointer (RFC 6901) into `response`, e.g. `/data/end_info/home_info`.
     pub at: String,
     pub reason: String,
 }
 
-/// One saved career, in memory. Built by the plugin from a captured response
-/// or parsed by the viewer from a file; the same type either way.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CareerDocument {
     format: String,
     format_version: u32,
     captured_at: DateTime<FixedOffset>,
     source: Source,
-    /// The trained character this run produced, once the game has created it.
-    ///
-    /// Ours, so it lives in the envelope and not in `response`. Absent on
-    /// files written before the plugin waited for the vet, and on any run whose
-    /// vet never appeared — which is why it is optional and skipped when
-    /// absent rather than written as `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vet: Option<Value>,
     unreadable: Vec<Unreadable>,
     response: Value,
 }
 
-/// Why a file could not be read as a career document.
 #[derive(Debug)]
 pub enum FormatError {
-    /// Not JSON, or JSON that fits neither this format nor the pre-format shape.
     Json(serde_json::Error),
-    /// Well-formed JSON that is not one of these files at all.
     NotACareer,
-    /// A newer plugin wrote it than this reader understands.
     UnsupportedVersion(u32),
 }
 
@@ -159,20 +87,11 @@ impl std::fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
-/// Field names that identify the account rather than the run. Removed before
-/// anything reaches disk, at every depth.
-///
-/// Both spellings are listed because the reflection walk normalises the game's
-/// `_ownerViewerId` backing fields to camelCase while the response types
-/// themselves use snake_case.
 const IDENTIFYING_FIELDS: &[&str] = &["viewer_id", "owner_viewer_id", "viewerId", "ownerViewerId"];
 
-/// The stamp that leads every file name: `20260902_012456`.
 const FILE_STAMP: &str = "%Y%m%d_%H%M%S";
 
 impl CareerDocument {
-    /// Wrap a response the plugin just walked. Strips the account id from the
-    /// payload; everything else is kept as handed in.
     #[must_use]
     pub fn capture(
         source: Source,
@@ -192,12 +111,6 @@ impl CareerDocument {
         }
     }
 
-    /// Attach the trained character the run produced.
-    ///
-    /// Called once the game has created the vet, which is after the response
-    /// this document was built from. Account ids are stripped from it the same
-    /// way they are stripped from the payload: a career file may be shared, and
-    /// the vet record carries `viewer_id`/`owner_viewer_id`.
     #[must_use]
     pub fn with_vet(mut self, mut vet: Value) -> Self {
         scrub(&mut vet);
@@ -205,12 +118,6 @@ impl CareerDocument {
         self
     }
 
-    /// Read a file back.
-    ///
-    /// `file_name` is consulted only for files from before this format existed
-    /// (plugin 0.3 and 0.4 wrote the bare payload with two `honse_*` keys in
-    /// it), where the capture time lives in the name and nowhere else. Those
-    /// still open rather than vanishing from the list on upgrade.
     pub fn parse(file_name: &str, text: &str) -> Result<Self, FormatError> {
         let value: Value = serde_json::from_str(text).map_err(FormatError::Json)?;
         match value.get("format").and_then(Value::as_str) {
@@ -228,8 +135,6 @@ impl CareerDocument {
         }
     }
 
-    /// Lift a pre-format file into the envelope. Its capture time comes from
-    /// the file name; a renamed legacy file is not recoverable and is refused.
     fn from_legacy(file_name: &str, mut value: Value) -> Option<Self> {
         let callback = match value.get("honse_source")?.as_str()? {
             "end" => Callback::End,
@@ -251,20 +156,10 @@ impl CareerDocument {
         })
     }
 
-    /// The file as it is written: pretty-printed, keys sorted.
-    ///
-    /// Sorted keys are what `serde_json` does without `preserve_order`, and
-    /// they are worth keeping on purpose: two exports diff cleanly.
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
 
-    /// `20260902_014233-card101302-end.json`.
-    ///
-    /// Timestamp first so a folder sorts chronologically, then the card so a
-    /// run is identifiable without opening it, then the callback. The card is
-    /// looked up rather than required: a payload that has moved on still gets
-    /// a name, just a duller one.
     #[must_use]
     pub fn file_name(&self) -> String {
         let stamp = self.captured_at.format(FILE_STAMP);
@@ -290,28 +185,22 @@ impl CareerDocument {
         &self.unreadable
     }
 
-    /// The game's payload: `{ "data": { ... } }`.
     #[must_use]
     pub fn response(&self) -> &Value {
         &self.response
     }
 
-    /// The trained character this run produced, if the plugin had it when the
-    /// file was written. `None` on files from before the vet was waited for.
     #[must_use]
     pub fn vet(&self) -> Option<&Value> {
         self.vet.as_ref()
     }
 
-    /// The trainee's card, if the payload still has the shape it had when this
-    /// was written.
     #[must_use]
     pub fn card_id(&self) -> Option<i64> {
         self.response.pointer("/data/end_info/chara_info/card_id")?.as_i64()
     }
 }
 
-/// Strip [`IDENTIFYING_FIELDS`] from every object in the tree.
 fn scrub(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -323,8 +212,6 @@ fn scrub(value: &mut Value) {
     }
 }
 
-/// The capture time a pre-format file name encodes, read as local time since
-/// that is what the plugin stamped it with.
 fn captured_at_from_file_name(file_name: &str) -> Option<DateTime<FixedOffset>> {
     let stamp = file_name.split('-').next()?;
     let naive = NaiveDateTime::parse_from_str(stamp, FILE_STAMP).ok()?;
@@ -345,8 +232,6 @@ mod tests {
         DateTime::parse_from_rfc3339("2026-09-02T01:24:56-04:00").expect("a valid stamp")
     }
 
-    /// The contract between writer and reader: what goes in comes out, and the
-    /// checked-in example is a file this code actually produces.
     #[test]
     fn the_example_round_trips() {
         let parsed = CareerDocument::parse("x.json", EXAMPLE).expect("the example parses");
@@ -379,9 +264,6 @@ mod tests {
         );
     }
 
-    /// The one thing an export must never carry: the account it came from.
-    /// Checked at depth, because the id appears six times in a real response
-    /// and only one of them is near the top.
     #[test]
     fn the_account_id_is_stripped_at_every_depth() {
         let response = json!({
@@ -399,8 +281,6 @@ mod tests {
         assert_eq!(doc.response()["data"]["list"][1]["keep"], 1);
     }
 
-    /// The vet is ours, so it lives in the envelope, survives a round trip, and
-    /// is scrubbed exactly like the payload: a career file may be shared.
     #[test]
     fn the_vet_is_carried_and_scrubbed() {
         let response = json!({ "data": { "end_info": { "chara_info": { "card_id": 100702 } } } });
@@ -423,8 +303,6 @@ mod tests {
         assert_eq!(again, doc, "vet and all");
     }
 
-    /// A run whose vet never appeared keeps the shape it had before the key
-    /// existed: absent, not `null`, so an old reader sees nothing new.
     #[test]
     fn a_document_without_a_vet_omits_the_key() {
         let doc = CareerDocument::capture(
@@ -445,8 +323,6 @@ mod tests {
         assert_eq!(doc.file_name(), "20260902_012456-card101302-result.json");
     }
 
-    /// A payload that has changed shape must still be written. Losing the run
-    /// because the filename could not be prettified would be the wrong trade.
     #[test]
     fn a_response_without_a_card_id_still_gets_a_name() {
         for response in [
@@ -460,8 +336,6 @@ mod tests {
         }
     }
 
-    /// Files from before the format existed still open. Their stamp comes from
-    /// the name, and the two `honse_*` keys move out of the payload.
     #[test]
     fn a_pre_format_file_is_lifted_into_the_envelope() {
         let legacy = json!({

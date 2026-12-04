@@ -1,11 +1,3 @@
-//! The slice of the plugin's SDK shim the readers call.
-//!
-//! The readers were written against the honse-tracker plugin's `compat::Sdk`,
-//! whose IL2CPP pointers are `c_void` aliases. This keeps that surface, so the
-//! moved code reads the same, and only the IL2CPP methods the readers use are
-//! here. Each delegates to `edge_sdk::Sdk`; the casts are between the aliases and
-//! edge-sdk's opaque FFI structs, and the address does not change.
-
 use std::ffi::c_void;
 
 use edge_sdk::Sdk as EdgeSdk;
@@ -15,8 +7,6 @@ pub type Il2CppImage = c_void;
 pub type Il2CppObject = c_void;
 pub type MethodInfo = c_void;
 pub type FieldInfo = c_void;
-
-// ── Logging: forward to `log` (edge-sdk installs a log adapter). ──
 
 macro_rules! hlog_info {
     (target: $target:literal, $($arg:tt)*) => { ::log::info!(target: $target, $($arg)*) };
@@ -35,7 +25,6 @@ macro_rules! hlog_trace {
     ($($arg:tt)*) => { ::log::trace!($($arg)*) };
 }
 
-/// Stateless façade over edge-sdk. Obtained via [`Sdk::get`].
 #[derive(Clone, Copy)]
 pub struct Sdk;
 
@@ -76,13 +65,7 @@ impl Sdk {
         EdgeSdk::get().get_field_from_name(class.cast(), name).map(|p| p.cast())
     }
 
-    /// Read a field value into `out_value`.
-    ///
-    /// # Safety
-    /// `obj`, `field`, and `out_value` must be valid IL2CPP pointers with a size
-    /// matching the field type.
     pub unsafe fn get_field_value(&self, obj: *mut Il2CppObject, field: *mut FieldInfo, out_value: *mut c_void) {
-        // SAFETY: caller guarantees valid IL2CPP pointers; cast is address-preserving.
         unsafe { EdgeSdk::get().get_field_value(obj.cast(), field.cast(), out_value) };
     }
 

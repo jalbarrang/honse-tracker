@@ -4,7 +4,6 @@ use crate::tree::{goddess_color, SpiritSlot, SPIRIT_FRAGMENT_MAX};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-/// One `SingleModeVenusActiveSpiritEffect` row: a burst in flight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveSpiritEffect {
     pub chara_id: u32,
@@ -13,14 +12,12 @@ pub struct ActiveSpiritEffect {
     pub end_turn: u32,
 }
 
-/// One `SingleModeVenusCharaInfo` row: a goddess's insight level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VenusCharaInfo {
     pub chara_id: u32,
     pub venus_level: u32,
 }
 
-/// One `SingleModeVenusRaceHistory` row: a scenario race already run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VenusRaceHistory {
     pub race_num: u32,
@@ -28,8 +25,6 @@ pub struct VenusRaceHistory {
     pub result_rank: u32,
 }
 
-/// The four `SingleModeVenusDataSet` arrays the tracker diffs, with the
-/// packet's own field names. The other eight keys of the map are unused here.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VenusDataSet {
     #[serde(default)]
@@ -42,17 +37,13 @@ pub struct VenusDataSet {
     pub venus_race_history_array: Vec<VenusRaceHistory>,
 }
 
-/// The master-data joins the packet cannot carry.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct MasterData {
-    /// spirit_id -> owning goddess chara_id (`single_mode_venus_spirit_group.CharaId`).
     pub spirit_color: HashMap<u32, u32>,
-    /// effect_group_id -> its ParamUp attribute (`single_mode_venus_spirit_effect`, EffectType 1).
     pub effect_attribute: HashMap<u32, TrainingType>,
 }
 
 impl MasterData {
-    /// A slot's fragment identity, or None if the master rows are missing.
     pub fn resolve(&self, slot: &SpiritSlot) -> Option<(GoddessColor, TrainingType)> {
         let color = goddess_color(*self.spirit_color.get(&slot.spirit_id)?)?;
         let training = self.effect_attribute.get(&slot.effect_group_id).copied()?;
@@ -60,24 +51,12 @@ impl MasterData {
     }
 }
 
-/// One packet diff: the events it produced and what it could not resolve.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct PacketDiff {
     pub events: Vec<RunEvent>,
-    /// New bottom slots whose master rows were missing; their fragments were skipped.
     pub unresolved_slots: usize,
 }
 
-/// Diffs two consecutive packets into events, mirroring the game's own delta
-/// logic (`WorkSingleModeChangeParameterInfo`): a new bottom slot is a
-/// fragment, a new active-effect row is a burst, a new race-history row is a
-/// GM race. `turn` stamps fragment events; `source` says which action
-/// produced this response, since the packet does not carry either.
-///
-/// `prev` and `next` must be consecutive packets of one live session. To
-/// start tracking mid-run, seed `prev` with the first packet observed —
-/// diffing it against itself yields nothing, while a fresh default would
-/// count every placed fragment as newly gained.
 pub fn events_between(
     prev: &VenusDataSet,
     next: &VenusDataSet,

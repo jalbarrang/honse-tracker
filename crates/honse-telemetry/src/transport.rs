@@ -1,10 +1,3 @@
-//! Minimal blocking HTTP/1.1 POST over `std::net::TcpStream`.
-//!
-//! We only ever talk to the localhost sidecar ingest endpoint with a fixed
-//! request shape, so a hand-rolled POST avoids pulling in an HTTP/TLS client
-//! (and its API churn). `Connection: close` keeps it stateless; connecting to
-//! localhost is sub-ms. Requests carry the per-install bearer token.
-
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -14,13 +7,9 @@ use crate::config::{BearerToken, Endpoint};
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// Delivery failure classification driving the retry policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PostError {
-    /// Connect/IO failure or a 5xx — the sidecar may come back; retry.
     Transient(String),
-    /// The sidecar answered with a 4xx (bad token, malformed payload, ...).
-    /// Retrying the identical body can never succeed; drop it.
     Rejected(u16),
 }
 
@@ -33,7 +22,6 @@ impl std::fmt::Display for PostError {
     }
 }
 
-/// POST `body` (protobuf) to the endpoint. Returns `Ok(())` on a 2xx status.
 pub fn post(
     endpoint: &Endpoint,
     token: Option<&BearerToken>,
@@ -61,7 +49,6 @@ pub fn post(
         .map_err(|e| PostError::Transient(format!("write body: {e}")))?;
     stream.flush().ok();
 
-    // Read just enough to learn the status line; ignore the rest.
     let mut buf = [0u8; 64];
     let n = stream
         .read(&mut buf)
@@ -69,8 +56,6 @@ pub fn post(
     parse_status(&buf[..n])
 }
 
-/// Build the request head. Pure so header shape (incl. the Authorization
-/// bearer line) is unit-testable without a socket.
 fn request_head(endpoint: &Endpoint, token: Option<&BearerToken>, content_type: &str, body_len: usize) -> String {
     let auth_line = token.map_or_else(String::new, |t| format!("Authorization: Bearer {}\r\n", t.expose()));
     format!(
@@ -84,8 +69,6 @@ fn request_head(endpoint: &Endpoint, token: Option<&BearerToken>, content_type: 
     )
 }
 
-/// Classify the response status line: 2xx succeeds, 4xx is a permanent
-/// rejection of this body, anything else (5xx, garbage) is transient.
 fn parse_status(head: &[u8]) -> Result<(), PostError> {
     let text = String::from_utf8_lossy(head);
     let mut parts = text.split_whitespace();
@@ -98,7 +81,6 @@ fn parse_status(head: &[u8]) -> Result<(), PostError> {
     }
 }
 
-/// Tiny helper so we don't pull `ToSocketAddrs` ceremony into the hot path.
 trait FirstSocketAddr {
     fn to_socket_addrs_first(&self) -> Option<std::net::SocketAddr>;
 }

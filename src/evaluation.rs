@@ -1,19 +1,3 @@
-//! Self-computed career evaluation (Rating) estimate.
-//!
-//! The game does not expose the overall evaluation live (it is computed at career
-//! result in native code), so we reproduce it — validated to ~0.3% against a real
-//! runner. Mirrors the UmaTools model:
-//!
-//! ```text
-//! total = Σ stat_score(stat) + Σ skill_score + unique_bonus
-//! skill_score = round(gradeValue × aptitude_multiplier)   // per non-unique skill
-//! unique_bonus = uniqueSkillLevel × (170 if star ≥ 3 else 120)
-//! ```
-//!
-//! `gradeValue` + role + unique flag come from [`crate::eval_data`]; the stat curve
-//! is the reconstructed "umakonga" per-point formula. Residual error is dominated by
-//! the stat curve (the one piece we cannot read from the game).
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -21,7 +5,6 @@ use honse_memory::{AcquiredSkillInfo, Aptitudes};
 
 use crate::eval_data::{self, SkillGrade};
 
-/// Grade for a UmaTools role key, or `None` if the key is unknown.
 fn role_grade(apt: &Aptitudes, key: &str) -> Option<i32> {
     Some(match key {
         "turf" => apt.ground_turf,
@@ -38,31 +21,26 @@ fn role_grade(apt: &Aptitudes, key: &str) -> Option<i32> {
     })
 }
 
-/// Category a role belongs to (for compound-role grouping).
 fn role_category(key: &str) -> u8 {
     match key {
-        "turf" | "dirt" => 0,                       // surface
-        "sprint" | "mile" | "medium" | "long" => 1, // distance
-        "front" | "pace" | "late" | "end" => 2,     // style
+        "turf" | "dirt" => 0,
+        "sprint" | "mile" | "medium" | "long" => 1,
+        "front" | "pace" | "late" | "end" => 2,
         _ => 3,
     }
 }
 
-/// Aptitude-grade → score multiplier (UmaTools BUCKET_MULTIPLIER).
 fn bucket_multiplier(grade: i32) -> f32 {
     match grade {
-        g if g >= 7 => 1.1, // S, A      → good
-        5..=6 => 0.9,       // B, C      → average
-        2..=4 => 0.8,       // D, E, F   → bad
-        1 => 0.7,           // G         → terrible
-        _ => 1.0,           // Null/none → base
+        g if g >= 7 => 1.1,
+        5..=6 => 0.9,
+        2..=4 => 0.8,
+        1 => 0.7,
+        _ => 1.0,
     }
 }
 
-/// Multiplier for a skill's role string (`"front"` or compound `"sprint/front"`).
-/// Compound roles take the best multiplier per category, multiplied across categories.
 fn role_multiplier(apt: &Aptitudes, role: &str) -> f32 {
-    // Best multiplier per category (index 0..3).
     let mut cat_best: [Option<f32>; 4] = [None; 4];
     for part in role.split('/') {
         let Some(grade) = role_grade(apt, part) else {
@@ -85,23 +63,15 @@ fn role_multiplier(apt: &Aptitudes, role: &str) -> f32 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Stat scoring curve ("umakonga" per-point formula)
-// ---------------------------------------------------------------------------
-
 const MAX_STAT: usize = 2500;
 
-/// Per-point cumulative score table, indexed by stat value 0..=2500.
 fn stat_table() -> &'static [i32; MAX_STAT + 1] {
     static TABLE: OnceLock<[i32; MAX_STAT + 1]> = OnceLock::new();
     TABLE.get_or_init(build_stat_table)
 }
 
-// The umakonga generator indexes `sc[c]` while `c` also drives block selection;
-// an index loop is the clearest faithful port.
 #[allow(clippy::needless_range_loop)]
 fn build_stat_table() -> [i32; MAX_STAT + 1] {
-    // Rates per block; raw accumulates then sc = round(raw / 10).
     const R1: [i32; 25] = [
         5, 8, 10, 13, 16, 18, 21, 24, 26, 28, 29, 30, 31, 33, 34, 35, 39, 41, 42, 43, 52, 55, 66, 68, 68,
     ];
@@ -155,17 +125,11 @@ fn build_stat_table() -> [i32; MAX_STAT + 1] {
     sc
 }
 
-/// Evaluation points contributed by a single stat (clamped 0..=2500).
 pub fn stat_score(stat: i32) -> i32 {
     let s = stat.clamp(0, MAX_STAT as i32) as usize;
     stat_table()[s]
 }
 
-// ---------------------------------------------------------------------------
-// Total evaluation
-// ---------------------------------------------------------------------------
-
-/// Breakdown of an evaluation computation.
 pub(crate) struct Breakdown {
     pub stat: i32,
     pub skills: i32,
@@ -173,8 +137,6 @@ pub(crate) struct Breakdown {
     pub total: i32,
 }
 
-/// Pure evaluation core: total = Σ stat_score + Σ skill_score + unique_bonus.
-/// Takes the skill-grade table explicitly so it is testable without the resource file.
 pub(crate) fn compute_with(
     table: &HashMap<i32, SkillGrade>,
     stats: [i32; 5],
@@ -207,15 +169,10 @@ pub(crate) fn compute_with(
     }
 }
 
-/// Compute the estimated overall evaluation value, or `None` when the skill-grade
-/// resource is unavailable (so the UI can fall back to "—").
 pub fn compute(stats: [i32; 5], apt: &Aptitudes, star: i32, skills: &[AcquiredSkillInfo]) -> Option<i32> {
     let table = eval_data::table()?;
     let b = compute_with(table, stats, apt, star, skills);
 
-    // One-time breakdown on the first *settled* frame (skills loaded) so the total
-    // can be checked against the game's Rating and the unique bonus is confirmed.
-    // Frame 1 often has raw stats only (skill list not yet populated); skip it.
     static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if (b.skills > 0 || b.unique > 0) && !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         hlog_info!(
@@ -238,26 +195,23 @@ mod tests {
 
     #[test]
     fn bucket_multipliers() {
-        assert_eq!(bucket_multiplier(8), 1.1); // S
-        assert_eq!(bucket_multiplier(7), 1.1); // A
-        assert_eq!(bucket_multiplier(6), 0.9); // B
-        assert_eq!(bucket_multiplier(4), 0.8); // D
-        assert_eq!(bucket_multiplier(1), 0.7); // G
-        assert_eq!(bucket_multiplier(0), 1.0); // Null
+        assert_eq!(bucket_multiplier(8), 1.1);
+        assert_eq!(bucket_multiplier(7), 1.1);
+        assert_eq!(bucket_multiplier(6), 0.9);
+        assert_eq!(bucket_multiplier(4), 0.8);
+        assert_eq!(bucket_multiplier(1), 0.7);
+        assert_eq!(bucket_multiplier(0), 1.0);
     }
 
     #[test]
     fn stat_curve_anchors() {
-        // Matches the ported UmaTools per-point generator.
         assert_eq!(stat_score(0), 0);
         assert_eq!(stat_score(50), 25);
-        assert_eq!(stat_score(2500), stat_score(3000)); // clamped
+        assert_eq!(stat_score(2500), stat_score(3000));
     }
 
     #[test]
     fn stat_curve_matches_validated_runner() {
-        // Veteran runner used to validate the formula (game total 18535 = SS).
-        // Per-stat scores from the ported curve must reproduce the 12,897 stat total.
         assert_eq!(stat_score(1195), 3807);
         assert_eq!(stat_score(826), 1910);
         assert_eq!(stat_score(988), 2582);
@@ -266,8 +220,6 @@ mod tests {
         let total: i32 = [1195, 826, 988, 564, 1159].iter().map(|&s| stat_score(s)).sum();
         assert_eq!(total, 12_897);
     }
-
-    // ---- end-to-end regression against real careers (veterans/*.json) ----
 
     fn grade(letter: &str) -> i32 {
         match letter {
@@ -306,8 +258,6 @@ mod tests {
         evaluation_score: i32,
     }
 
-    /// The computed evaluation must match each real career's ground-truth score exactly.
-    /// Guards the stat curve, aptitude buckets, unique bonus, and the skill-grade resource.
     #[test]
     fn validated_runners_match_exactly() {
         let manifest = env!("CARGO_MANIFEST_DIR");
@@ -342,7 +292,6 @@ mod tests {
                 style_sashi: grade(&v.aptitudes.style[2]),
                 style_oikomi: grade(&v.aptitudes.style[3]),
             };
-            // Build acquired skills; the unique carries its level (others irrelevant).
             let skills: Vec<AcquiredSkillInfo> = v
                 .skills
                 .iter()
@@ -386,7 +335,6 @@ mod tests {
 
     #[test]
     fn compound_role_all_a_is_product() {
-        // All aptitudes A (grade 7) → each category 1.1; two categories → 1.21.
         let apt = Aptitudes {
             dist_short: 7,
             style_nige: 7,

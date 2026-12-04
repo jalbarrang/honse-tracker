@@ -1,13 +1,3 @@
-//! Training Tracker — edge plugin port of the former in-core `training_tracker` module.
-//!
-//! Tracks training-facility visits and publishes career analytics data.
-//! Source moved near-verbatim against [`compat`], which bridges the old
-//! `legacy plugin SDK` surface to `edge-sdk` + `honse-services`. Plugin entry
-//! wiring lands in t-004 (`edge_sdk::declare_plugin!`).
-//!
-//! The `#![allow(...)]` block below carries the lint posture the tracker shipped with
-//! as a standalone crate (its `[lints]` table) so the ~15k lines of moved source
-//! satisfy the clippy floor without per-line churn.
 #![allow(
     clippy::unwrap_in_result,
     clippy::panic_in_result_fn,
@@ -19,7 +9,6 @@
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
     clippy::needless_pass_by_value,
-    clippy::missing_safety_doc,
     clippy::missing_transmute_annotations,
     clippy::useless_transmute,
     clippy::transmute_undefined_repr,
@@ -40,7 +29,6 @@
     clippy::unnested_or_patterns,
     clippy::redundant_closure_for_method_calls,
     clippy::nonminimal_bool,
-    clippy::undocumented_unsafe_blocks,
     unexpected_cfgs,
     dead_code,
     unnecessary_transmutes,
@@ -56,29 +44,7 @@ mod command_hooks;
 mod entry;
 pub mod read_gate;
 
-pub use read_gate::{
-    career_state_for_view, read_gate, read_state, reads_permitted, transition, ApplyEvent, CareerEvent, CareerState,
-    ReadState, View,
-};
-
-/// Hiker `Assignment` sort (compat method → provider). Used by generated property tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Assignment {
-    pub method: u32,
-    pub provider: i64,
-}
-
-/// Hiker `unique_provider` relation: same method ⇒ same provider.
-#[must_use]
-pub fn unique_provider(a: &Assignment, b: &Assignment) -> bool {
-    a.method != b.method || a.provider == b.provider
-}
-
-/// Hiker `assigned` relation: provider ∈ {1,2,3}.
-#[must_use]
-pub fn assigned(a: &Assignment) -> bool {
-    a.provider >= 1 && a.provider <= 3
-}
+pub use read_gate::{career_state_for_view, reads_permitted, transition, ApplyEvent, CareerEvent, CareerState, View};
 
 #[allow(dead_code)]
 mod bond_progress;
@@ -100,17 +66,14 @@ mod song_plan;
 mod telemetry;
 mod ui;
 
-/// Mark a career command in flight before the original submit method runs.
 pub(crate) fn suspend_reads_for_command() {
     career_poll::enter_command();
 }
 
-/// Mark command select actionable after the original setup method returned.
 pub(crate) fn resume_reads_on_command_select() {
     career_poll::command_select_settled();
 }
 
-/// Mark the initial/resumed command view actionable after play-in completed.
 pub(crate) fn reads_on_command_view_play_in_completed() {
     career_poll::command_view_play_in_completed();
 }

@@ -1,11 +1,3 @@
-//! Career condition (状態 / chara-effect) id → display name + polarity.
-//!
-//! The live `WorkSingleModeCharaData.CharaEffectIdArray` exposes the active
-//! condition ids; this table maps them to the English names shown in-game.
-//! Generated from the game master DB (`single_mode_chara_effect` joined with
-//! `text_data` category 142). `effect_type` 1 = positive, 2 = negative.
-
-/// Whether a condition helps (orange in-game) or hurts (blue in-game).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Polarity {
     Positive,
@@ -14,7 +6,6 @@ pub enum Polarity {
 
 use Polarity::{Negative, Positive};
 
-/// (id, English name, polarity), ascending by id.
 const EFFECTS: &[(i32, &str, Polarity)] = &[
     (1, "Hot Topic", Positive),
     (2, "Slacker", Negative),
@@ -39,9 +30,6 @@ const EFFECTS: &[(i32, &str, Polarity)] = &[
     (100, "Pure Passion: Team Sirius", Positive),
 ];
 
-/// Look up a condition by its chara-effect id. Returns `(name, polarity)`.
-/// Unknown ids fall back to a generic label and `Positive` so new/unmapped
-/// effects still render (and get logged once for follow-up).
 #[allow(dead_code)]
 pub fn lookup(id: i32) -> (String, Polarity) {
     match EFFECTS.iter().find(|&&(eid, _, _)| eid == id) {
@@ -50,7 +38,6 @@ pub fn lookup(id: i32) -> (String, Polarity) {
     }
 }
 
-/// `true` if the id is present in the known table.
 pub fn is_known(id: i32) -> bool {
     EFFECTS.iter().any(|&(eid, _, _)| eid == id)
 }

@@ -1,46 +1,17 @@
-//! Which songs *you* intend to buy, persisted across sessions.
-//!
-//! [`honse_memory::song_catalog`] knows what every song costs and what uma.guide would
-//! take. This module knows what you decided, which is only ever a set of
-//! overrides on top of that.
-//!
-//! # Why overrides rather than a stored set
-//!
-//! Storing "the planned songs" would mean a song added to the catalogue later
-//! is silently absent from every existing plan — skipped by omission, with no
-//! way to tell that apart from a deliberate skip. Storing only the choices you
-//! actually made lets a new song arrive with the guide's default, which is the
-//! behaviour you would expect.
-//!
-//! # File
-//!
-//! The `song_plan` section of `honse-tracker.json`. It used to be its own file,
-//! because `PluginConfig` round-trips a whole document and two owners sharing
-//! one path would erase each other on save. `crate::config` is that single
-//! owner now, so the split is no longer needed.
-
 use std::collections::BTreeMap;
 
 use honse_memory::song_catalog::{self, TokenVector};
 use serde::{Deserialize, Serialize};
 
-/// On-disk shape. Only explicit choices are stored.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SongPlanFile {
-    /// `song id -> planned`. A song absent here follows the guide default.
     #[serde(default)]
     choices: BTreeMap<String, bool>,
-    /// Songs marked bought by hand, for when the game's own list cannot be
-    /// read. Unioned with what the reader detects, never subtracted from it —
-    /// so detection improving later can only add, and a stale mark costs a
-    /// keypress rather than a wrong total.
     #[serde(default)]
     bought: BTreeMap<String, bool>,
 }
 
 impl SongPlanFile {
-    /// Whether a song is planned: your choice if you made one, the guide's
-    /// otherwise. An id not in the catalogue is never planned.
     #[must_use]
     pub fn is_planned(&self, song_id: &str) -> bool {
         if let Some(&chosen) = self.choices.get(song_id) {
@@ -52,37 +23,27 @@ impl SongPlanFile {
             .is_some_and(|s| s.planned_by_default)
     }
 
-    /// Flip one song, recording it as an explicit choice.
     pub fn toggle(&mut self, song_id: &str) {
         let next = !self.is_planned(song_id);
         self.choices.insert(song_id.to_owned(), next);
     }
 
-    /// Whether a song was marked bought by hand.
     #[must_use]
     pub fn is_marked_bought(&self, song_id: &str) -> bool {
         self.bought.get(song_id).copied().unwrap_or(false)
     }
 
-    /// Flip a song's hand-marked bought state.
     pub fn toggle_bought(&mut self, song_id: &str) {
         let next = !self.is_marked_bought(song_id);
         self.bought.insert(song_id.to_owned(), next);
     }
 
-    /// Forget every choice in one window, returning it to guide defaults.
-    /// Hand-marked purchases survive: they record what happened in the run,
-    /// not what you intend, and a plan reset should not un-buy anything.
     pub fn reset_window(&mut self, window: u8) {
         for song in song_catalog::songs_in_window(window) {
             self.choices.remove(song.id);
         }
     }
 
-    /// Songs still to buy in `scope`: planned, not yet owned.
-    ///
-    /// Everything else here is derived from this list, so a total can never
-    /// disagree with the songs shown beside it.
     #[must_use]
     pub fn outstanding(&self, scope: Scope, owned: &Owned) -> Vec<&'static song_catalog::Song> {
         scope
@@ -91,28 +52,21 @@ impl SongPlanFile {
             .collect()
     }
 
-    /// What the plan in `scope` **still** costs.
-    ///
-    /// This is the ledger. A song you have bought contributes nothing further,
-    /// so the shortfall counts down as you spend rather than standing still.
     #[must_use]
     pub fn remaining_cost(&self, scope: Scope, owned: &Owned) -> TokenVector {
         sum_costs(&self.outstanding(scope, owned))
     }
 
-    /// Combined cost of everything planned in `scope`, ignoring ownership.
     #[must_use]
     pub fn planned_cost(&self, scope: Scope) -> TokenVector {
         self.remaining_cost(scope, &Owned::default())
     }
 
-    /// How many songs are planned in `scope`, owned or not.
     #[must_use]
     pub fn planned_count(&self, scope: Scope) -> usize {
         scope.songs().filter(|s| self.is_planned(s.id)).count()
     }
 
-    /// How many planned songs in `scope` are already bought.
     #[must_use]
     pub fn owned_count(&self, scope: Scope, owned: &Owned) -> usize {
         scope
@@ -122,17 +76,9 @@ impl SongPlanFile {
     }
 }
 
-/// Which concerts a readout covers.
-///
-/// Songs planned but never bought are assumed to stay purchasable, so anything
-/// reporting what you still owe uses [`Scope::Through`] — dropping last
-/// concert's debt the moment the cap rises would under-report, which is the
-/// worse direction for a panel whose job is saying what to save for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// One concert, in isolation. What the planner edits.
     Concert(u8),
-    /// This concert and every one before it. What you actually still owe.
     Through(u8),
 }
 
@@ -156,18 +102,12 @@ fn sum_costs(songs: &[&'static song_catalog::Song]) -> TokenVector {
     total
 }
 
-/// Catalogue songs the run has already learned.
-///
-/// Built by matching the game's `get_MusicName()` against catalogue names. A
-/// name the catalogue does not know is dropped rather than guessed at — it is
-/// logged once by the reader so the mismatch is fixable.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Owned {
     ids: Vec<&'static str>,
 }
 
 impl Owned {
-    /// Resolve game-reported song names to catalogue ids.
     #[must_use]
     pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut ids: Vec<&'static str> = names
@@ -179,7 +119,6 @@ impl Owned {
         Self { ids }
     }
 
-    /// Add songs marked bought by hand.
     #[must_use]
     fn plus(mut self, ids: impl IntoIterator<Item = &'static str>) -> Self {
         self.ids.extend(ids);
@@ -194,8 +133,6 @@ impl Owned {
     }
 }
 
-/// Report what the plan starts the session with. The plan itself lives in
-/// [`crate::config`]; this runs once that has loaded.
 pub fn log_loaded() {
     let counts: Vec<String> = (1..=4)
         .map(|w| with_plan(|p| p.planned_count(Scope::Concert(w))).to_string())
@@ -207,15 +144,10 @@ pub fn log_loaded() {
     );
 }
 
-/// Run `f` against the plan, falling back to guide defaults when unloaded.
 fn with_plan<R>(f: impl FnOnce(&SongPlanFile) -> R) -> R {
     crate::config::read(|file| f(&file.song_plan))
 }
 
-/// Mutate the plan and write it straight back to disk.
-///
-/// Saving on every edit rather than at shutdown: a crash mid-career must not
-/// cost you the plan, and the file is a few hundred bytes.
 fn edit(f: impl FnOnce(&mut SongPlanFile)) {
     crate::config::edit(|file| f(&mut file.song_plan));
 }
@@ -234,10 +166,6 @@ pub fn toggle_bought(song_id: &str) {
     edit(|p| p.toggle_bought(song_id));
 }
 
-/// Everything the run owns: what the reader detected, plus your hand marks.
-///
-/// The single place ownership is decided, so no panel can disagree with
-/// another about whether a song is bought.
 #[must_use]
 pub fn owned_from<'a>(detected: impl IntoIterator<Item = &'a str>) -> Owned {
     let marked: Vec<&'static str> = with_plan(|p| {
@@ -294,9 +222,9 @@ mod tests {
     #[test]
     fn toggling_overrides_the_default_in_both_directions() {
         let mut plan = SongPlanFile::default();
-        plan.toggle("go-this-way"); // guide skips it
+        plan.toggle("go-this-way");
         assert!(plan.is_planned("go-this-way"));
-        plan.toggle("here-comes-our-time"); // guide plans it
+        plan.toggle("here-comes-our-time");
         assert!(!plan.is_planned("here-comes-our-time"));
     }
 
@@ -304,7 +232,7 @@ mod tests {
     fn planning_a_skipped_song_adds_its_cost() {
         let mut plan = SongPlanFile::default();
         let before = plan.planned_cost(Scope::Concert(1));
-        plan.toggle("go-this-way"); // Vo21 Co21
+        plan.toggle("go-this-way");
         let after = plan.planned_cost(Scope::Concert(1));
         assert_eq!(after[2], before[2] + 21);
         assert_eq!(after[4], before[4] + 21);
@@ -313,8 +241,8 @@ mod tests {
     #[test]
     fn reset_forgets_choices_in_that_window_only() {
         let mut plan = SongPlanFile::default();
-        plan.toggle("go-this-way"); // window 1
-        plan.toggle("dream-sky"); // window 4
+        plan.toggle("go-this-way");
+        plan.toggle("dream-sky");
         plan.reset_window(1);
         assert!(!plan.is_planned("go-this-way"), "window 1 back to guide default");
         assert!(!plan.is_planned("dream-sky"), "window 4 choice survives");
@@ -324,7 +252,6 @@ mod tests {
     fn owning_a_planned_song_removes_its_cost() {
         let plan = SongPlanFile::default();
         let full = plan.planned_cost(Scope::Concert(1));
-        // Here Comes Our Time is Vo32 Co12 and planned by default.
         let owned = Owned::from_names(["Here Comes Our Time"]);
         let remaining = plan.remaining_cost(Scope::Concert(1), &owned);
         assert_eq!(remaining[2], full[2] - 32);
@@ -360,9 +287,6 @@ mod tests {
         );
     }
 
-    /// A song planned in concert 1 and never bought is still owed in concert 2.
-    /// Scoping the footer to the current window alone would drop that debt the
-    /// moment the cap rose, and quietly under-report what is left to save for.
     #[test]
     fn unbought_songs_carry_over_into_later_concerts() {
         let plan = SongPlanFile::default();
@@ -388,7 +312,7 @@ mod tests {
     #[test]
     fn buying_a_carried_over_song_clears_it() {
         let plan = SongPlanFile::default();
-        let owned = Owned::from_names(["Here Comes Our Time"]); // concert 1, Vo32 Co12
+        let owned = Owned::from_names(["Here Comes Our Time"]);
         let before = plan.remaining_cost(Scope::Through(3), &Owned::default());
         let after = plan.remaining_cost(Scope::Through(3), &owned);
         assert_eq!(after[2], before[2] - 32);
@@ -408,7 +332,7 @@ mod tests {
     #[test]
     fn owning_a_song_you_skipped_changes_nothing() {
         let plan = SongPlanFile::default();
-        let owned = Owned::from_names(["Go This Way"]); // guide skips it
+        let owned = Owned::from_names(["Go This Way"]);
         assert_eq!(
             plan.remaining_cost(Scope::Concert(1), &owned),
             plan.planned_cost(Scope::Concert(1))
@@ -441,8 +365,6 @@ mod tests {
         assert!(!plan.is_marked_bought("here-comes-our-time"), "toggles back off");
     }
 
-    /// Resetting a concert's plan is about intent. What you already bought is
-    /// history, and un-buying it would silently inflate the shortfall.
     #[test]
     fn resetting_a_window_does_not_un_buy_anything() {
         let mut plan = SongPlanFile::default();
@@ -458,8 +380,6 @@ mod tests {
         assert!(!SongPlanFile::default().is_planned("not-a-song"));
     }
 
-    /// A song added to the catalogue later must arrive with the guide's
-    /// default, not silently skipped because an old file does not mention it.
     #[test]
     fn songs_missing_from_the_file_follow_the_guide() {
         let plan: SongPlanFile = serde_json::from_str(r#"{"choices":{"go-this-way":true}}"#).expect("valid");

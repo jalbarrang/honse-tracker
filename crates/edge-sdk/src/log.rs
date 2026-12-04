@@ -1,10 +1,7 @@
-//! Host `log` forwarding macros and a `log::Log` adapter.
-
 use std::ffi::CString;
 
 use crate::api::Api;
 
-/// Edge `log` level constants (`plugin_api.rs` match arms 1..=5).
 pub mod log_level {
     pub const ERROR: i32 = 1;
     pub const WARN: i32 = 2;
@@ -13,7 +10,6 @@ pub mod log_level {
     pub const TRACE: i32 = 5;
 }
 
-/// Forward a log line to edge's `log` get_api fn. No-ops before `Api::init`.
 pub fn host_log(level: i32, target: &str, message: &str) {
     let Some(api) = Api::try_get() else {
         return;
@@ -24,11 +20,9 @@ pub fn host_log(level: i32, target: &str, message: &str) {
     let (Ok(target_c), Ok(msg_c)) = (CString::new(target), CString::new(message)) else {
         return;
     };
-    // SAFETY: edge copies the C strings into its logger; pointers valid for the call.
     unsafe { f(level, target_c.as_ptr(), msg_c.as_ptr()) };
 }
 
-/// Log through the host. Optional `target: "name"` overrides the default.
 #[macro_export]
 macro_rules! hlog {
     (target: $target:literal, $level:expr, $($arg:tt)*) => {{
@@ -90,7 +84,6 @@ macro_rules! hlog_trace {
     };
 }
 
-/// `log` crate adapter that forwards to edge's `log` API.
 pub struct HostLogger;
 
 impl log::Log for HostLogger {
@@ -115,7 +108,6 @@ impl log::Log for HostLogger {
     fn flush(&self) {}
 }
 
-/// Install [`HostLogger`] as the global `log` logger (idempotent-ish; ignores AlreadyInitialized).
 pub fn install_logger() {
     let _ = log::set_logger(&HostLogger);
     log::set_max_level(log::LevelFilter::Trace);

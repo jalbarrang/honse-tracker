@@ -1,30 +1,8 @@
-//! The training board — five facilities, and the trade each one is asking for.
-//!
-//! Everything on it comes from one `CareerSnapshot`: `training_levels`,
-//! `per_stat_gains`, `failure_rates`, and `hp`. It does not recommend. It
-//! highlights the largest total gain and puts the cost beside it; the trade
-//! stays the player's.
-//!
-//! # Freshness is not uniform
-//!
-//! On a shop screen the light refresh keeps `hp` current, so the panel paints
-//! at full opacity there. The projections — gains and failure rates — are not
-//! part of that refresh, because nothing re-derives them while you are
-//! shopping. They stay last turn's, which is also the turn they next apply to.
-//!
-//! # Unknown is not zero
-//!
-//! `failure_rates[i] == -1` means the turn carried no command info — not that
-//! training is free. Those rows render an em dash. Printing `0%` there would be
-//! a lie that reads as "safe to train", which is the exact opposite of what the
-//! panel is for.
-
 use honse_memory::CareerSnapshot;
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
 
-/// Facility order, shared by every `[_; 5]` on the snapshot.
 const FACILITIES: [(&str, &str); 5] = [
     ("SPD", "spd"),
     ("STA", "sta"),
@@ -33,12 +11,8 @@ const FACILITIES: [(&str, &str); 5] = [
     ("WIT", "wit"),
 ];
 
-/// A failure rate at or above this gets the warm treatment — it is the number
-/// the highlight is asking you to accept.
 const WARN_FAILURE_PCT: i32 = 10;
 
-/// Draw the panel. Called every present; `Painted::Nothing` whenever the
-/// overlay has nothing true to say, which leaves it off screen entirely.
 pub fn draw(ui: &mut egui::Ui) -> Painted {
     let face = super::refreshed_face();
     if !face.visible() {
@@ -60,14 +34,12 @@ fn body(ui: &mut egui::Ui, snapshot: &CareerSnapshot, face: Face) {
     header(ui, face);
     ui.add_space(6.0);
 
-    // A turn with no command info at all: levels are still true, so the rows
-    // stay and every projection becomes a dash.
     let has_command_info = snapshot.failure_rates.iter().any(|&r| r >= 0);
     let best = has_command_info.then(|| best_slot(snapshot)).flatten();
 
     for slot in 0..5 {
         if snapshot.training_levels[slot] <= 0 {
-            continue; // facility unavailable this turn — the row drops out
+            continue;
         }
         row(ui, snapshot, slot, Some(slot) == best);
     }
@@ -97,8 +69,6 @@ fn header(ui: &mut egui::Ui, face: Face) {
     });
 }
 
-/// Live is a filled dot, holding a hollow one. No turn number: the game screen
-/// behind the panel already says which turn you are on.
 fn freshness_dot(ui: &mut egui::Ui, face: Face) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
     let centre = rect.center();
@@ -136,7 +106,6 @@ fn row(ui: &mut egui::Ui, snapshot: &CareerSnapshot, slot: usize, is_best: bool)
     let painter = ui.painter();
     let mid = rect.center().y;
 
-    // Identity bar — the stat hue appears here and nowhere else.
     painter.rect_filled(
         egui::Rect::from_min_size(egui::pos2(rect.left(), mid - 8.5), egui::vec2(3.0, 17.0)),
         egui::CornerRadius::same(2),
@@ -161,7 +130,6 @@ fn row(ui: &mut egui::Ui, snapshot: &CareerSnapshot, slot: usize, is_best: bool)
         egui::Align::LEFT,
     );
 
-    // Failure, right-aligned so the column scans as one number.
     let (failure_text, failure_colour) = match failure {
         r if r < 0 => ("\u{2014}".to_string(), theme::TEXT_UNKNOWN),
         r if r >= WARN_FAILURE_PCT => (format!("{r}%"), theme::WARN_RATE),
@@ -176,7 +144,6 @@ fn row(ui: &mut egui::Ui, snapshot: &CareerSnapshot, slot: usize, is_best: bool)
         egui::Align::RIGHT,
     );
 
-    // Gains, between the level and the failure column.
     let gains = gains_text(snapshot, slot);
     let gains_colour = if gains == "\u{2014}" {
         theme::TEXT_UNKNOWN
@@ -197,7 +164,7 @@ fn row(ui: &mut egui::Ui, snapshot: &CareerSnapshot, slot: usize, is_best: bool)
 
 fn energy(ui: &mut egui::Ui, snapshot: &CareerSnapshot) {
     if snapshot.max_hp <= 0 {
-        return; // unknown cap — no denominator to print
+        return;
     }
     ui.add_space(8.0);
     let sep = ui.available_rect_before_wrap();
@@ -243,10 +210,6 @@ fn text(
     painter.text(pos, anchor, s, font, colour);
 }
 
-/// The facility with the largest total stat gain, or `None` when nothing gains.
-///
-/// Ties keep the earlier facility so the highlight does not flicker between two
-/// equal rows as unrelated numbers move.
 #[must_use]
 pub fn best_slot(snapshot: &CareerSnapshot) -> Option<usize> {
     (0..5)
@@ -254,9 +217,6 @@ pub fn best_slot(snapshot: &CareerSnapshot) -> Option<usize> {
         .max_by_key(|&i| (snapshot.stat_gains[i], std::cmp::Reverse(i)))
 }
 
-/// Non-zero per-stat deltas for a facility, largest first, capped at three
-/// before collapsing to a total — a fourth entry does not fit the row and does
-/// not change the decision.
 #[must_use]
 pub fn gains_text(snapshot: &CareerSnapshot, slot: usize) -> String {
     if snapshot.failure_rates[slot] < 0 {
@@ -300,11 +260,11 @@ mod tests {
         let s = snapshot_with(
             [1; 5],
             [
-                [12, 0, 3, 0, 0], // 15
-                [0, 9, 0, 0, 0],  // 9
-                [0, 4, 15, 0, 0], // 19
-                [0, 0, 0, 8, 0],  // 8
-                [0, 0, 0, 0, 7],  // 7
+                [12, 0, 3, 0, 0],
+                [0, 9, 0, 0, 0],
+                [0, 4, 15, 0, 0],
+                [0, 0, 0, 8, 0],
+                [0, 0, 0, 0, 7],
             ],
             [4, 0, 11, 0, 0],
         );

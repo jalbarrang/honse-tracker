@@ -1,14 +1,3 @@
-//! Shared protobuf telemetry emitter for Hachimi plugins.
-//!
-//! Plugins call [`init`] once (passing the resolved path to `telemetry.json`),
-//! then [`publish`] settled-turn envelopes from their capture points, and
-//! [`shutdown`] from their `SHUTDOWN` handler. Everything is a cheap no-op when
-//! telemetry is disabled (the default).
-//!
-//! Transport sends the protobuf-encoded [`pb::Envelope`] to the configured
-//! local HTTP endpoint. Requests include a bearer token when the configured
-//! token file contains one.
-
 mod config;
 mod publisher;
 mod transport;
@@ -19,18 +8,14 @@ use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use config::{BearerToken, Channels, Config};
-/// Re-export so dependents can encode/decode [`pb`] types without pinning
-/// their own copy of prost.
 pub use prost::Message;
 pub use publisher::Metrics;
 
-/// Generated protobuf types (`hachimi.telemetry.v1`).
 #[allow(clippy::large_enum_variant, clippy::doc_markdown)]
 pub mod pb {
     include!(concat!(env!("OUT_DIR"), "/hachimi.telemetry.v1.rs"));
 }
 
-/// Logical channels, gated independently in config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     Career,
@@ -41,25 +26,14 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static SEQ: AtomicU32 = AtomicU32::new(0);
 static CHANNELS: OnceLock<config::Channels> = OnceLock::new();
 
-/// Why [`init`] left telemetry enabled or disabled. The caller is expected to
-/// log the outcome so a misconfiguration fails *visibly* instead of silently.
-/// None of the variants ever carry the token itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InitOutcome {
-    /// Config missing or `enabled=false` (the default): telemetry stays off.
     Disabled,
-    /// Config enabled but the endpoint URL is unusable: telemetry stays off.
     InvalidEndpoint(String),
-    /// Config enabled but no bearer token could be read from the sidecar's
-    /// install file: telemetry stays off rather than posting requests the
-    /// sidecar will reject. Carries the path that was tried (never the token).
     MissingToken(String),
-    /// Telemetry is running against `endpoint`.
     Enabled { endpoint: String },
 }
 
-/// Initialize telemetry from `telemetry.json` at `cfg_path`. A `None` path or a
-/// missing/disabled config leaves telemetry off. Safe to call once at plugin init.
 pub fn init(cfg_path: Option<PathBuf>) -> InitOutcome {
     let cfg = match cfg_path {
         Some(p) => Config::load(&p),
@@ -72,8 +46,6 @@ pub fn init(cfg_path: Option<PathBuf>) -> InitOutcome {
     let Some(endpoint) = publisher::endpoint_from(&cfg) else {
         return InitOutcome::InvalidEndpoint(cfg.endpoint.clone());
     };
-    // Auth is optional: if the token file is missing or unreadable, start
-    // without a bearer token. The local Node server doesn't require auth.
     let token = cfg.token_file().and_then(|f| config::load_token(&f));
     publisher::start(endpoint, token);
     ENABLED.store(true, Ordering::Release);
@@ -82,13 +54,11 @@ pub fn init(cfg_path: Option<PathBuf>) -> InitOutcome {
     }
 }
 
-/// Whether telemetry is active (fast atomic check).
 #[must_use]
 pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
 
-/// Whether `channel` is enabled (combines the master switch and per-channel flag).
 #[must_use]
 pub fn channel_enabled(channel: Channel) -> bool {
     if !is_enabled() {
@@ -103,8 +73,6 @@ pub fn channel_enabled(channel: Channel) -> bool {
     }
 }
 
-/// Encode and enqueue an envelope. Stamps `seq`, `sent_at_ms`, and `source`.
-/// Never blocks; a no-op when telemetry is disabled.
 pub fn publish(source: &str, payload: pb::envelope::Payload) {
     if !is_enabled() {
         return;
@@ -118,27 +86,16 @@ pub fn publish(source: &str, payload: pb::envelope::Payload) {
     publisher::enqueue(envelope.encode_to_vec());
 }
 
-/// Stop accepting new envelopes and perform a bounded sender shutdown. Call
-/// from the plugin SHUTDOWN handler.
-///
-/// Bounded means: any retry backoff is interrupted immediately, the queued
-/// backlog is abandoned (best effort — durability starts only after the
-/// sidecar commits a payload), and at most one already-in-flight POST (itself
-/// capped by the transport timeouts) completes. Shutdown never retries forever.
 pub fn shutdown() {
     ENABLED.store(false, Ordering::Release);
     publisher::stop();
 }
 
-/// Envelopes dropped without a send attempt: full queue plus enqueues while no
-/// publisher was running (diagnostics). See [`metrics`] for the breakdown.
 #[must_use]
 pub fn dropped_count() -> u64 {
     publisher::dropped_count()
 }
 
-/// Snapshot of the delivery counters: successful sends, retries of a failed
-/// head job, and the two drop causes (full queue, disconnected publisher).
 #[must_use]
 pub fn metrics() -> Metrics {
     publisher::metrics()
@@ -177,7 +134,6 @@ mod tests {
 
     #[test]
     fn envelope_legacy_variants_decode_with_pinned_field_numbers() {
-        // Legacy snapshot envelope: payload must stay on field 10 (tag 0x52).
         let snap_env = pb::Envelope {
             sent_at_ms: 1,
             seq: 1,
@@ -194,7 +150,6 @@ mod tests {
             other => panic!("wrong variant: {other:?}"),
         }
 
-        // Legacy extras envelope: payload must stay on field 11 (tag 0x5A).
         let extras_env = pb::Envelope {
             sent_at_ms: 2,
             seq: 2,
@@ -240,13 +195,11 @@ mod tests {
             payload: Some(pb::envelope::Payload::SettledTurn(turn)),
         };
         let bytes = env.encode_to_vec();
-        // settled_turn is the new additive oneof member on field 12 (tag 0x62).
         assert!(bytes.contains(&0x62), "settled_turn must sit on field number 12");
         let back = pb::Envelope::decode(bytes.as_slice()).expect("decode");
         let Some(pb::envelope::Payload::SettledTurn(turn)) = back.payload else {
             panic!("wrong variant");
         };
-        // Snapshot and extras arrive together in the single payload.
         assert_eq!(turn.capture_id, "career-77-turn-12");
         assert_eq!(turn.captured_at_ms, 1_700_000_000_000);
         let snap = turn.snapshot.expect("snapshot present");
@@ -259,25 +212,19 @@ mod tests {
         assert_eq!(extras.skills[0].master_id, 100);
     }
 
-    /// Enabled-but-misconfigured setups must fail visibly (a reported outcome)
-    /// and leave telemetry off — never enabled without a token.
     #[test]
     fn init_outcomes_fail_closed_without_starting() {
         let dir = std::env::temp_dir().join(format!("honse-telemetry-init-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tempdir");
 
-        // Missing config file → Disabled.
         assert_eq!(init(Some(dir.join("absent.json"))), InitOutcome::Disabled);
         assert!(!is_enabled());
 
-        // Enabled with an unusable endpoint → InvalidEndpoint.
         let cfg = dir.join("bad-endpoint.json");
         std::fs::write(&cfg, r#"{"enabled":true,"endpoint":"https://127.0.0.1/v1/turns"}"#).expect("write");
         assert!(matches!(init(Some(cfg)), InitOutcome::InvalidEndpoint(_)));
         assert!(!is_enabled());
 
-        // Enabled but the token file does not exist → MissingToken with the
-        // tried path (and never the token) in the detail.
         let missing_token = dir.join("no-install.json");
         let cfg = dir.join("no-token.json");
         std::fs::write(
@@ -289,7 +236,7 @@ mod tests {
         )
         .expect("write");
         match init(Some(cfg)) {
-            InitOutcome::Enabled { .. } => { /* auth-less start is fine */ }
+            InitOutcome::Enabled { .. } => {}
             other => panic!("expected Enabled (auth optional), got {other:?}"),
         }
 
@@ -298,7 +245,6 @@ mod tests {
 
     #[test]
     fn publish_disabled_is_noop() {
-        // ENABLED defaults to false; publish should not panic or enqueue.
         publish(
             "training-tracker",
             pb::envelope::Payload::CareerSnapshot(pb::CareerSnapshot::default()),

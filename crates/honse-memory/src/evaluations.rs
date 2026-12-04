@@ -1,5 +1,3 @@
-//! Support-card friendship/evaluation list reading.
-
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,22 +6,17 @@ use crate::compat::Sdk;
 use super::chain::get_chara_ptr;
 use super::il2cpp::{call_bool, call_i32, call_obj_with_i32, method_ptr, read_il2cpp_string, read_list_field};
 
-/// A single support card's friendship/bond value.
 #[derive(Debug, Clone)]
 pub struct EvaluationInfo {
-    pub target_id: i32,  // support card chara ID
-    pub value: i32,      // friendship/bond value (0-100+)
-    pub is_appear: bool, // whether the character is present in this career
-    pub name: String,    // resolved character name
-    /// Support-card story/outing progress step (`get_StoryStep`). `0` when none.
+    pub target_id: i32,
+    pub value: i32,
+    pub is_appear: bool,
+    pub name: String,
     pub story_step: i32,
-    /// Guest character id (`get_GuestCharaId`); `0`/`-1` for non-guest. Diagnostic only.
     pub guest_chara_id: i32,
 }
 
-/// Read the evaluation (friendship) list from the chara object.
 pub fn read_evaluations() -> Vec<EvaluationInfo> {
-    // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { read_evaluations_inner() })) {
         Ok(v) => v,
         Err(_) => {
@@ -39,12 +32,10 @@ unsafe fn read_evaluations_inner() -> Vec<EvaluationInfo> {
         None => return Vec::new(),
     };
 
-    // Try known field names for the evaluation list
     let field_names = ["_evaluationList", "_evaluationInfoList", "_evaluations"];
 
     let mut list_data = None;
     for name in &field_names {
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         if let Some(data) = unsafe { read_list_field(chara, name) } {
             list_data = Some(data);
             break;
@@ -71,7 +62,6 @@ unsafe fn read_evaluations_inner() -> Vec<EvaluationInfo> {
     let mut methods_resolved = false;
 
     for i in 0..count {
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         let item = unsafe { call_obj_with_i32(list_ptr, m_get_item, i) };
         if item.is_null() {
             continue;
@@ -79,7 +69,6 @@ unsafe fn read_evaluations_inner() -> Vec<EvaluationInfo> {
 
         if !methods_resolved {
             methods_resolved = true;
-            // SAFETY: IL2CPP object header — klass pointer at offset 0.
             let klass = unsafe { *(item as *const *mut c_void) };
 
             let (Some(tid), Some(val)) = (
@@ -125,40 +114,32 @@ unsafe fn read_evaluations_inner() -> Vec<EvaluationInfo> {
             }
         }
 
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         let target_id = unsafe { call_i32(item, m_target_id) };
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         let value = unsafe { call_i32(item, m_value) };
 
         let is_appear = if !m_is_appear.is_null() {
-            // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
             unsafe { call_bool(item, m_is_appear) }
         } else {
-            true // assume present if we can't check
+            true
         };
 
         let story_step = if !m_story_step.is_null() {
-            // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
             unsafe { call_i32(item, m_story_step) }
         } else {
             0
         };
         let guest_chara_id = if !m_guest_chara_id.is_null() {
-            // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
             unsafe { call_i32(item, m_guest_chara_id) }
         } else {
             0
         };
 
-        // Resolve name via MasterDataUtil.GetCharaNameByCharaId (static)
         let name = if !m_get_chara_name.is_null() {
-            // SAFETY: IL2CPP static method call
             let str_obj = unsafe {
                 let fp: extern "C" fn(i32, *const c_void) -> *mut c_void =
                     std::mem::transmute(method_ptr(m_get_chara_name));
                 fp(target_id, m_get_chara_name)
             };
-            // SAFETY: IL2CPP FFI call; host vtable and resolved symbols are valid for process lifetime.
             unsafe { read_il2cpp_string(str_obj) }.unwrap_or_default()
         } else {
             String::new()

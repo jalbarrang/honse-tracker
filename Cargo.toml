@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/career-viewer",
+    "crates/comment-lint",
     "crates/edge-sdk",
     "crates/gm-tokens",
     "crates/honse-career-meta",
@@ -78,7 +79,8 @@ suspicious = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }
 complexity = { level = "warn", priority = -1 }
 perf = { level = "warn", priority = -1 }
-undocumented_unsafe_blocks = "warn"
+undocumented_unsafe_blocks = "allow"
+missing_safety_doc = "allow"
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"

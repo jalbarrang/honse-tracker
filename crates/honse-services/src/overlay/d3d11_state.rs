@@ -1,19 +1,3 @@
-//! Save/restore of the D3D11 pipeline state the egui pass clobbers.
-//!
-//! `egui_directx11::Renderer::render` documents exactly what it overrides and
-//! explicitly does *not* put any of it back: input assembler, vertex and pixel
-//! shader, rasterizer state + viewport + scissor, PS slot 0 SRV and sampler,
-//! and the output merger's render targets and blend state. We paint from inside
-//! the game's `Present`, so anything we leave altered is inherited by whatever
-//! the game does next.
-//!
-//! In practice the game rebinds most of this at the start of its own frame, so
-//! omitting the backup usually looks fine — right up until it doesn't, on one
-//! driver, in one scene. This is cheap insurance and it stays.
-//!
-//! Captured on [`PipelineState::save`] and put back by `Drop`, so an early
-//! return or a panic in the paint path cannot skip the restore.
-
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY;
 use windows::Win32::Graphics::Direct3D11::{
@@ -23,10 +7,8 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 
-/// Slots D3D11 allows for viewports and scissor rects.
 const MAX_RECTS: usize = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE as usize;
 
-/// A snapshot of every pipeline slot the egui pass touches.
 pub struct PipelineState {
     ctx: ID3D11DeviceContext,
 
@@ -55,15 +37,7 @@ pub struct PipelineState {
 }
 
 impl PipelineState {
-    /// Capture the current state of `ctx`.
-    ///
-    /// # Safety
-    /// `ctx` must be the immediate context of the device that owns the
-    /// swapchain we are about to paint into, called on the thread that owns it
-    /// (the render thread, inside `Present`).
     pub unsafe fn save(ctx: &ID3D11DeviceContext) -> Self {
-        // SAFETY: every call below is a plain getter on a live immediate
-        // context; each out-param is sized per its D3D11 contract.
         unsafe {
             let topology = ctx.IAGetPrimitiveTopology();
             let input_layout = ctx.IAGetInputLayout().ok();
@@ -147,9 +121,6 @@ impl PipelineState {
 impl Drop for PipelineState {
     fn drop(&mut self) {
         let ctx = &self.ctx;
-        // SAFETY: mirror of `save` on the same context and thread. Passing a
-        // `None` interface unbinds the slot, which is the correct restore when
-        // nothing was bound at save time.
         unsafe {
             ctx.IASetPrimitiveTopology(self.topology);
             ctx.IASetInputLayout(self.input_layout.as_ref());

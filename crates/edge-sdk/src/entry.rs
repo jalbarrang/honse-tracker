@@ -1,21 +1,3 @@
-//! Plugin entry: `declare_plugin!` exports unmangled `hachimi_init_v3`.
-
-/// Declare the edge plugin entry point.
-///
-/// Expands to `#[no_mangle] pub extern "C" fn hachimi_init_v3(...)` which:
-/// 1. Rejects `version < 3`
-/// 2. Calls [`crate::Api::init`]
-/// 3. Installs the host log adapter
-/// 4. Calls the user's `fn init() -> bool`, mapping `true` → [`crate::ffi::InitResult::Ok`]
-///
-/// # Example
-/// ```ignore
-/// edge_sdk::declare_plugin! {
-///     fn init() -> bool {
-///         true
-///     }
-/// }
-/// ```
 #[macro_export]
 macro_rules! declare_plugin {
     (

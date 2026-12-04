@@ -1,32 +1,8 @@
-//! What you can actually take on the Lessons tree — Grand Live only.
-//!
-//! The game shows three squares at a time behind a scroll, each with a row of
-//! five cost icons, and leaves the arithmetic to you. This panel lists every
-//! square on offer at once, in the game's own order, and says what the ones you
-//! cannot take are short by.
-//!
-//! # Affordability is the game's answer, not ours
-//!
-//! `affordable` comes from `CanGetTreeSquare(squareId)`. Recomputing it by
-//! comparing cost against tokens would look right and drift: the game also
-//! knows about prerequisites and per-turn limits that we have not modelled. The
-//! shortfall *is* ours, because nothing exposes it — but it is only ever shown
-//! for squares the game has already said no to.
-//!
-//! # Freshness
-//!
-//! It renders the cached capture like every panel, but on the Techniques Shop a
-//! light refresh re-reads stats, energy and the scenario slice a few times a
-//! second, so a purchase shows up immediately. `refreshed_face` reports that as
-//! `Live`.
-
 use honse_memory::{GrandLivePerformance, GrandLiveSquare, PerformanceTokens, ScenarioState};
 use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
 
-/// Squares listed before the panel gives up and says how many more there are.
-/// The tree can offer more than fits a readable panel.
 const MAX_ROWS: usize = 8;
 
 pub fn draw(ui: &mut egui::Ui) -> Painted {
@@ -42,7 +18,7 @@ pub fn draw(ui: &mut egui::Ui) -> Painted {
             return Painted::Nothing;
         };
         if perf.squares.is_empty() {
-            return Painted::Nothing; // no tree on offer — nothing to weigh up
+            return Painted::Nothing;
         }
         honse_services::overlay::chrome(ui, |ui| body(ui, perf, face));
         Painted::Body
@@ -74,10 +50,6 @@ fn body(ui: &mut egui::Ui, perf: &GrandLivePerformance, face: Face) {
     });
     ui.add_space(6.0);
 
-    // The reader returns the game's own order (`GetSortId`), and it is kept:
-    // the panel sits beside the list it describes, so row N here must be row N
-    // there. Sorting by affordability read better in isolation and made the two
-    // impossible to cross-reference.
     for square in perf.squares.iter().take(MAX_ROWS) {
         row(ui, square, &perf.tokens);
     }
@@ -111,14 +83,11 @@ fn row(ui: &mut egui::Ui, square: &GrandLiveSquare, tokens: &PerformanceTokens) 
         );
     });
 
-    // Cost when you can take it; what you are missing when you cannot.
     let (text, colour) = if square.affordable {
         (cost_text(&square.cost), theme::ACCENT_VALUE)
     } else {
         let missing = tokens.shortfall(&square.cost);
         if missing.is_zero() {
-            // Priced within reach but still refused — a prerequisite or a
-            // per-turn limit, which we deliberately do not model.
             ("locked".to_string(), theme::TEXT_UNKNOWN)
         } else {
             (format!("need {}", cost_text(&missing)), theme::CAUTION)
@@ -131,7 +100,6 @@ fn row(ui: &mut egui::Ui, square: &GrandLiveSquare, tokens: &PerformanceTokens) 
     ui.add_space(4.0);
 }
 
-/// Non-zero tokens as `Da32 Vi12`. Empty costs render as an em dash.
 fn cost_text(tokens: &PerformanceTokens) -> String {
     super::token_vector_text(tokens.to_vector())
 }

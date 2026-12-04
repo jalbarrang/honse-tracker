@@ -1,18 +1,9 @@
-//! End-to-end delivery test over a real loopback socket: `init` reads the
-//! config + sidecar `install.json` from disk, `publish` enqueues a settled
-//! turn, and the sender thread POSTs it with the bearer token to the exact
-//! configured path. This pins the full DLL-side wire contract
-//! (`POST /v1/turns`, `Authorization: Bearer <install.json token>`,
-//! `application/x-protobuf`, Envelope-with-settled_turn body) without any
-//! game or sidecar process.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use hachimi_telemetry::{pb, Message};
 
-/// One accepted request: head text plus raw body bytes.
 struct CapturedRequest {
     head: String,
     body: Vec<u8>,
@@ -56,7 +47,6 @@ fn publish_delivers_authenticated_settled_turn_to_configured_endpoint() {
     let dir = std::env::temp_dir().join(format!("honse-telemetry-e2e-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("tempdir");
 
-    // Fake sidecar: one-shot loopback listener standing in for /v1/turns.
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let server = std::thread::spawn(move || {
@@ -68,8 +58,6 @@ fn publish_delivers_authenticated_settled_turn_to_configured_endpoint() {
         req
     });
 
-    // The sidecar-owned install.json (same shape platform::load_or_create_token
-    // writes) and a telemetry.json pointing at it.
     let install = dir.join("install.json");
     std::fs::write(
         &install,
@@ -109,7 +97,6 @@ fn publish_delivers_authenticated_settled_turn_to_configured_endpoint() {
 
     let req = server.join().expect("server thread");
 
-    // Wire contract: exact path, bearer token from install.json, protobuf type.
     assert!(
         req.head.starts_with("POST /v1/turns HTTP/1.1\r\n"),
         "unexpected request line in: {}",
@@ -118,7 +105,6 @@ fn publish_delivers_authenticated_settled_turn_to_configured_endpoint() {
     assert!(req.head.contains("Authorization: Bearer e2e-test-token\r\n"));
     assert!(req.head.contains("Content-Type: application/x-protobuf\r\n"));
 
-    // The body is the Envelope framing the sidecar ingests.
     let envelope = pb::Envelope::decode(req.body.as_slice()).expect("decode envelope");
     assert_eq!(envelope.source, "training-tracker");
     let Some(pb::envelope::Payload::SettledTurn(turn)) = envelope.payload else {
@@ -127,7 +113,6 @@ fn publish_delivers_authenticated_settled_turn_to_configured_endpoint() {
     assert_eq!(turn.capture_id, "e2e-t7-cafe");
     assert_eq!(turn.snapshot.expect("snapshot").current_turn, 7);
 
-    // The delivery counter confirms the send was accounted as successful.
     let deadline = Instant::now() + Duration::from_secs(2);
     while hachimi_telemetry::metrics().sent < 1 {
         assert!(Instant::now() < deadline, "sent counter never incremented");

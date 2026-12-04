@@ -1,26 +1,3 @@
-//! Grand Masters — the token tree, the goddesses and the guide's advisories.
-//!
-//! The only panel that speaks to the Venus scenario. Everything it prints comes
-//! from [`GmState`]: the packet's own view of the tree, the event log replayed
-//! by the `gm-tokens` crate, and the rules of thumb that crate derives from it.
-//!
-//! # Two trees, and why the observed one wins
-//!
-//! `GmState::observed` is the tree as the game has it: which bottom slots hold a
-//! fragment, and whether the absorbed goddess is in slot 15. `GmState::run.tree`
-//! is a *prediction* of the merged slots the bottom row would produce, from the
-//! guide's inheritance rules with a fixed seed — useful for "what color does
-//! this burst come out as", and wrong to print as fact about slots that are
-//! already filled. Slot counts and the absorb gate read the observed tree; only
-//! the predicted color falls back to the prediction.
-//!
-//! # Nothing is invented when the game says nothing
-//!
-//! An unresolved slot count, a missing master row, or a snapshot taken before
-//! the first diff all print as what they are, not as zeros. The training panel
-//! holds the same rule for failure rates and for the same reason: an empty
-//! number is read as data.
-
 use gm_tokens::domain::{CareerPhase, GoddessColor};
 
 use honse_memory::{GmState, ScenarioState};
@@ -28,12 +5,8 @@ use honse_services::overlay::{theme, Painted};
 
 use super::{egui, with_snapshot, Face};
 
-/// Advisories printed before the panel counts the rest. The guide's list is
-/// short, but it is not fixed-length.
 const MAX_ADVISORIES: usize = 5;
 
-/// Draw the panel. `Painted::Nothing` outside a Grand Masters run, which leaves
-/// it off screen entirely.
 pub fn draw(ui: &mut egui::Ui) -> Painted {
     let face = super::refreshed_face();
     if !face.visible() {
@@ -44,7 +17,7 @@ pub fn draw(ui: &mut egui::Ui) -> Painted {
             return Painted::Nothing;
         }
         let Some(ScenarioState::GrandMasters(gm)) = &snapshot.scenario_state else {
-            return Painted::Nothing; // not Grand Masters — nothing to say
+            return Painted::Nothing;
         };
         honse_services::overlay::chrome(ui, |ui| body(ui, gm, snapshot.current_turn, face));
         Painted::Body
@@ -74,10 +47,6 @@ fn body(ui: &mut egui::Ui, gm: &GmState, turn: i32, face: Face) {
     advisories(ui, gm);
 }
 
-/// Insight level per goddess, with the burst counts that produced them.
-///
-/// A level is capped at 5 by the game, so the number alone would hide a run
-/// that has kept bursting the same goddess.
 fn goddesses(ui: &mut egui::Ui, gm: &GmState) {
     ui.horizontal(|ui| {
         for color in GoddessColor::ALL {
@@ -103,10 +72,7 @@ fn goddesses(ui: &mut egui::Ui, gm: &GmState) {
     });
 }
 
-/// Slots filled, what happens next, and whether the game is offering a burst.
 fn tree(ui: &mut egui::Ui, gm: &GmState) {
-    // The bottom row is slots 0..=7; anything past it is a merge the packet
-    // reports but the fragment tables do not describe.
     let filled = gm.observed.next_slot_index();
     let next = match filled {
         0..=7 => format!("{filled}/8 filled \u{b7} next slot {}", filled + 1),
@@ -115,7 +81,6 @@ fn tree(ui: &mut egui::Ui, gm: &GmState) {
     pair_row(ui, "Slots", next, theme::TEXT_SECONDARY);
 
     if gm.ready_to_absorb() {
-        // The game's own gate: a goddess in slot 15 means a burst is available.
         let color = gm
             .burst_color()
             .map_or(String::new(), |c| format!(" \u{2192} {}", color_label(c)));
@@ -128,8 +93,6 @@ fn tree(ui: &mut egui::Ui, gm: &GmState) {
     }
 
     if gm.unresolved_slots > 0 {
-        // A slot the master tables could not name is on the tree and not in the
-        // run's own totals. Saying so is what keeps the facility numbers honest.
         pair_row(
             ui,
             "Unread",
@@ -139,8 +102,6 @@ fn tree(ui: &mut egui::Ui, gm: &GmState) {
     }
 }
 
-/// Facility points and the level they reach. Two rows of three: six facilities
-/// do not fit across one.
 fn facilities(ui: &mut egui::Ui, gm: &GmState) {
     ui.add_space(4.0);
     for chunk in [0..3, 3..6] {
@@ -167,8 +128,6 @@ fn facilities(ui: &mut egui::Ui, gm: &GmState) {
     }
 }
 
-/// The guide's rules of thumb. Warnings keep their colour: they are the lines
-/// that change what to do next turn.
 fn advisories(ui: &mut egui::Ui, gm: &GmState) {
     if gm.advisories.is_empty() {
         return;
@@ -208,7 +167,6 @@ fn separator(ui: &mut egui::Ui) {
     ui.add_space(6.0);
 }
 
-/// A label on the left and its value on the right.
 fn pair_row(ui: &mut egui::Ui, label: &str, value: String, colour: egui::Color32) {
     ui.horizontal(|ui| {
         ui.label(
@@ -230,8 +188,6 @@ fn color_label(color: GoddessColor) -> &'static str {
     }
 }
 
-/// The goddesses have no theme entry of their own; these are the nearest
-/// existing tokens, so a palette change moves them with everything else.
 const fn color_tint(color: GoddessColor) -> egui::Color32 {
     match color {
         GoddessColor::Red => theme::NEGATIVE,
@@ -240,8 +196,6 @@ const fn color_tint(color: GoddessColor) -> egui::Color32 {
     }
 }
 
-/// `TrainingType` has no display names in the crate, and its index order is the
-/// order the guide's facility rows use.
 const fn short_name(index: usize) -> &'static str {
     match index {
         0 => "Spd",

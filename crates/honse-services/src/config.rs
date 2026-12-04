@@ -1,17 +1,3 @@
-//! Per-plugin config file helper (horse-act convention).
-//!
-//! horse-act writes `<plugin_dir>/hachimi/horseACTConfig.json` (see
-//! `horse-act/src/config.rs` `init_paths`). Here the directory is edge's base
-//! dir via [`edge_sdk::Sdk::base_dir`], and the filename is caller-chosen
-//! (e.g. `HonseTrackerConfig.json`) — task contract:
-//! `<edge base dir>/<FileName>.json`.
-//!
-//! Behavior:
-//! - missing file → write `T::default()` (auto-create)
-//! - parse error → log warning, back up to `<name>.json.bak`, use defaults
-//!   (never silently overwrite the corrupt file without a backup)
-//! - [`PluginConfig::save`] writes pretty JSON atomically (temp + rename)
-
 use std::{
     fs,
     io::Write,
@@ -23,7 +9,6 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use edge_sdk::Sdk;
 
-/// Hosted-data URL overrides stored in the plugin config (wires t-005).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct HostedDataUrls {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,7 +20,6 @@ pub struct HostedDataUrls {
 }
 
 impl HostedDataUrls {
-    /// Convert to the `[gametora, tracker, icons]` array expected by [`crate::sync_all`].
     #[must_use]
     pub fn as_overrides(&self) -> [Option<String>; 3] {
         [
@@ -46,7 +30,6 @@ impl HostedDataUrls {
     }
 }
 
-/// Generic plugin config loaded from `<base_dir>/<file_name>`.
 pub struct PluginConfig<T: Serialize + DeserializeOwned + Default> {
     path: PathBuf,
     pub value: T,
@@ -54,13 +37,11 @@ pub struct PluginConfig<T: Serialize + DeserializeOwned + Default> {
 }
 
 impl<T: Serialize + DeserializeOwned + Default> PluginConfig<T> {
-    /// Load from edge `base_dir()` / `file_name`. Returns `None` if base_dir is unavailable.
     pub fn load(file_name: &str) -> Option<Self> {
         let base = Sdk::try_get()?.base_dir()?;
         Some(Self::load_from_path(base.join(file_name)))
     }
 
-    /// Load from an explicit path (tests + callers that already resolved the dir).
     pub fn load_from_path(path: PathBuf) -> Self {
         let value = if path.exists() {
             match fs::read_to_string(&path) {
@@ -76,8 +57,6 @@ impl<T: Serialize + DeserializeOwned + Default> PluginConfig<T> {
                             log::warn!("honse-services: failed to write config backup {}: {be}", bak.display());
                         }
                         let defaults = T::default();
-                        // Write defaults to the main path so next load succeeds;
-                        // corrupt original is preserved as .bak.
                         let _ = write_atomic(&path, &defaults);
                         defaults
                     }
@@ -104,7 +83,6 @@ impl<T: Serialize + DeserializeOwned + Default> PluginConfig<T> {
         }
     }
 
-    /// Persist current value as pretty JSON (atomic temp + rename).
     pub fn save(&self) -> Result<(), std::io::Error> {
         write_atomic(&self.path, &self.value).map_err(|e| std::io::Error::other(e.to_string()))
     }
@@ -138,7 +116,6 @@ fn write_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
         f.sync_all().map_err(|e| e.to_string())?;
     }
     fs::rename(&tmp, path).map_err(|e| e.to_string())?;
-    // Ensure no leftover temp (rename should have moved it).
     let _ = fs::remove_file(&tmp);
     Ok(())
 }
@@ -181,7 +158,6 @@ mod tests {
         assert!(bak.is_file());
         let bak_text = fs::read_to_string(&bak).unwrap();
         assert!(bak_text.contains("not json"));
-        // Main file rewritten with defaults.
         let main: Demo = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(main, Demo::default());
     }

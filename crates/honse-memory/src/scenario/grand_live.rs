@@ -1,15 +1,3 @@
-//! Grand Live / Our Grand Concert performance points reader.
-//!
-//! Path (all ObscuredInt backing fields — safe direct reads):
-//! ```text
-//! WorkSingleModeData.get_ScenarioLive() -> WorkSingleModeScenarioLive
-//!   ._performance (PerformanceData value-type field, inline struct)
-//!     fields: Dance, Passion, Vocal, Visual, Mental (each ObscuredInt)
-//! ```
-//!
-//! PerformanceData is a value type (struct) stored inline in the parent object.
-//! We read the ObscuredInt fields directly from the parent using field offsets.
-
 use std::ffi::c_void;
 use std::sync::Mutex;
 
@@ -20,26 +8,21 @@ use super::super::il2cpp::{
     read_obj_array, read_obscured_int_array, read_obscured_int_field, resolve_obj_method,
 };
 
-/// One value per performance token.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PerformanceTokens {
     pub dance: i32,
     pub passion: i32,
     pub vocal: i32,
     pub visual: i32,
-    /// Called "Composure" in EN, "Mental" internally.
     pub mental: i32,
 }
 
 impl PerformanceTokens {
-    /// Token values in the game's display order, for arithmetic against the
-    /// song catalogue's `TokenVector` (same order).
     #[must_use]
     pub const fn to_vector(self) -> [i32; 5] {
         [self.dance, self.passion, self.vocal, self.visual, self.mental]
     }
 
-    /// Token values in the game's display order, paired with their EN labels.
     #[must_use]
     pub const fn labelled(&self) -> [(&'static str, i32); 5] {
         [
@@ -52,76 +35,45 @@ impl PerformanceTokens {
     }
 }
 
-/// One square currently offered on the Lessons tree: a technique or a song.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrandLiveSquare {
     pub square_id: i32,
-    /// Raw TreeSquareInfo.SquareNum, not interpreted as lesson progression.
-    /// Source: `il2cpp_classes.txt`, Steam Global 2026-09-08.
-    /// The backing field is ObscuredInt; absence remains distinguishable from zero.
     pub square_num: Option<i32>,
-    /// The game's own list position (`GetSortId`). Squares are returned in this
-    /// order so the panel reads top-to-bottom against the screen behind it.
     pub sort_id: i32,
-    /// Localized name, or `None` if the master row or its text did not resolve.
     pub name: Option<String>,
-    /// Songs and techniques share the tree; songs also raise the concert.
     pub is_music: bool,
-    /// Token cost, assembled from the master row's `PerfType`/`PerfValue` pairs.
     pub cost: PerformanceTokens,
-    /// The game's own answer to "can this be taken right now"
-    /// (`CanGetTreeSquare`), not a cost comparison of ours.
     pub affordable: bool,
 }
 
-/// A song already learned this run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedSong {
-    /// `LiveId` — the music id, as stored in `TotalMusicIdArray`.
     pub live_id: i32,
-    /// Localized name from `MasterSingleModeLiveSongList.GetWithLiveId`, or
-    /// `None` if the master row did not resolve.
     pub name: Option<String>,
 }
 
-/// What the game currently permits us to say about the next song unlock.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum NextSongStatus {
-    /// A song is among the three current lesson offers.
     Available,
-    /// Purchases observed since the previous song or concert.
-    Techniques { bought: u8, required: u8 },
-    /// The plugin attached partway through an unlock cycle. The next song offer
-    /// or concert boundary gives the observer an honest anchor again.
+    Techniques {
+        bought: u8,
+        required: u8,
+    },
     #[default]
     Unknown,
-    /// Every purchasable song in the catalogue is owned.
     Complete,
 }
 
-/// Live performance points for the Grand Live scenario.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GrandLivePerformance {
-    /// Points banked so far.
     pub tokens: PerformanceTokens,
-    /// Per-token ceiling. **Not a constant** — it rises as the run progresses,
-    /// so it is read live rather than hardcoded. All-zero means
-    /// `GetPerformanceMax` did not resolve and the ceiling is unknown; callers
-    /// must not print `0` as a denominator.
     pub caps: PerformanceTokens,
-    /// Squares on offer this turn. Empty when the tree is unavailable or the
-    /// master data did not resolve.
     pub squares: Vec<GrandLiveSquare>,
-    /// Songs already learned, from `TotalMusicIdArray`. This is what turns the
-    /// planner from a wish list into a ledger.
     pub owned: Vec<OwnedSong>,
-    /// Observed progress toward the game's next song offer.
     pub next_song: NextSongStatus,
 }
 
 impl PerformanceTokens {
-    /// Per-token shortfall of `self` against `cost`: how much more of each is
-    /// needed. Zero where the tokens already cover it.
     #[must_use]
     pub fn shortfall(&self, cost: &Self) -> Self {
         Self {
@@ -133,14 +85,11 @@ impl PerformanceTokens {
         }
     }
 
-    /// Whether every token is zero — an empty cost, or nothing missing.
     #[must_use]
     pub const fn is_zero(&self) -> bool {
         self.dance == 0 && self.passion == 0 && self.vocal == 0 && self.visual == 0 && self.mental == 0
     }
 
-    /// Add `value` to the token named by a master row's `PerfType`
-    /// (the same 1..=5 enum the getters use). Unknown types are ignored.
     fn add(&mut self, perf_type: i32, value: i32) {
         match perf_type {
             x if x == PerformanceKind::Dance as i32 => self.dance += value,
@@ -153,7 +102,6 @@ impl PerformanceTokens {
     }
 }
 
-/// `SingleModeScenarioLive.Performance` includes `None = 0`; token slots start at 1.
 #[derive(Debug, Clone, Copy)]
 #[repr(i32)]
 enum PerformanceKind {
@@ -174,11 +122,6 @@ fn tokens_from_getter(mut get: impl FnMut(i32) -> i32) -> PerformanceTokens {
     }
 }
 
-/// Read Grand Live performance points from `WorkSingleModeData`.
-/// Returns `None` if the Grand Live scenario is not active.
-///
-/// # Safety
-/// `wsmd` must be a valid non-null `WorkSingleModeData` IL2CPP object pointer.
 pub(crate) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerformance> {
     unsafe {
         let m_get_live = resolve_obj_method(wsmd, "get_ScenarioLive", 0)?;
@@ -187,9 +130,6 @@ pub(crate) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerf
             return None;
         }
 
-        // PerformanceData is a value type. Use GetPerformance(enum) instead,
-        // which takes a Performance enum (int-backed) and returns the decrypted i32.
-        // None=0, Dance=1, Passion=2, Vocal=3, Visual=4, Mental=5.
         let m_get = resolve_obj_method(live, "GetPerformance", 1)?;
 
         let fp: extern "C" fn(*mut c_void, i32, *const c_void) -> i32 =
@@ -197,8 +137,6 @@ pub(crate) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerf
 
         let tokens = tokens_from_getter(|kind| fp(live, kind, m_get));
 
-        // The ceiling rises over the run, so read it rather than assume it.
-        // Its absence is not fatal: the tokens are still true without it.
         let caps = resolve_obj_method(live, "GetPerformanceMax", 1).map_or_else(PerformanceTokens::default, |m_max| {
             let fp_max: extern "C" fn(*mut c_void, i32, *const c_void) -> i32 =
                 std::mem::transmute(super::super::il2cpp::method_ptr(m_max));
@@ -222,15 +160,6 @@ pub(crate) unsafe fn read_performance(wsmd: *mut c_void) -> Option<GrandLivePerf
     }
 }
 
-/// Read the squares currently offered on the Lessons tree.
-///
-/// Affordability comes from the game's own `CanGetTreeSquare(squareId)` rather
-/// than from comparing our cost numbers against our token numbers. The game
-/// knows about prerequisites, per-turn limits and anything else we have not
-/// modelled; a cost comparison would silently disagree with it.
-///
-/// # Safety
-/// `live` must be a valid non-null `WorkSingleModeScenarioLive`.
 unsafe fn read_squares(live: *mut c_void) -> Vec<GrandLiveSquare> {
     unsafe {
         let Some(m_tree) = resolve_obj_method(live, "get_TreeSquareInfoArray", 0) else {
@@ -240,8 +169,6 @@ unsafe fn read_squares(live: *mut c_void) -> Vec<GrandLiveSquare> {
         let Some((base, len)) = read_obj_array(array) else {
             return Vec::new();
         };
-        // Absent `CanGetTreeSquare`, report the squares without claiming any is
-        // affordable — better an under-claim than a wrong one.
         let m_can_get = resolve_obj_method(live, "CanGetTreeSquare", 1);
 
         let mut out = Vec::with_capacity(len);
@@ -256,7 +183,6 @@ unsafe fn read_squares(live: *mut c_void) -> Vec<GrandLiveSquare> {
                 continue;
             }
             if f_square_id.is_null() {
-                // SAFETY: IL2CPP object header — klass pointer at offset 0.
                 let klass = *(info as *const *mut c_void);
                 let Some(field) = Sdk::get().get_field_from_name(klass.cast(), "<SquareId>k__BackingField") else {
                     hlog_warn!("grand_live: TreeSquareInfo.SquareId field not found");
@@ -284,22 +210,11 @@ unsafe fn read_squares(live: *mut c_void) -> Vec<GrandLiveSquare> {
                 affordable: m_can_get.is_some_and(|mi| call_bool_with_i32(live, mi, square_id)),
             });
         }
-        // The game's order, so the panel and the screen behind it agree row for
-        // row. Reordering by affordability broke that correspondence.
         out.sort_by_key(|s| (s.sort_id, s.square_id));
         out
     }
 }
 
-/// Read the songs already learned this run.
-///
-/// `TotalMusicIdArray` holds `LiveId`s, which
-/// `MasterSingleModeLiveSongList.GetWithLiveId` turns into names directly — so
-/// a song can be identified without ever having been seen on the tree, which
-/// matters because buying one removes it from the offer.
-///
-/// # Safety
-/// `live` must be a valid non-null `WorkSingleModeScenarioLive`.
 unsafe fn read_owned(live: *mut c_void) -> Vec<OwnedSong> {
     unsafe {
         let Some(m_total) = resolve_obj_method(live, "get_TotalMusicIdArray", 0) else {
@@ -320,11 +235,8 @@ unsafe fn read_owned(live: *mut c_void) -> Vec<OwnedSong> {
     }
 }
 
-/// Resolve a `LiveId` to its song name via `MasterSingleModeLiveSongList`.
 fn music_name(live_id: i32) -> Option<String> {
     let mdm = super::super::master_string::master_data_manager()?;
-    // SAFETY: `mdm` is the live MasterDataManager singleton; each call is a
-    // resolved getter on a pointer checked non-null before use.
     unsafe {
         let m_table = resolve_obj_method(mdm, "get_masterSingleModeLiveSongList", 0)?;
         let table = call_obj(mdm, m_table);
@@ -345,17 +257,11 @@ fn music_name(live_id: i32) -> Option<String> {
     }
 }
 
-/// Look up a square's name and token cost in `MasterSingleModeLiveSquare`.
-///
-/// The cost is stored as five `(PerfType, PerfValue)` pairs rather than one
-/// field per token, so it is assembled rather than read.
 fn master_square(square_id: i32) -> (Option<String>, PerformanceTokens) {
     let mut cost = PerformanceTokens::default();
     let Some(mdm) = super::super::master_string::master_data_manager() else {
         return (None, cost);
     };
-    // SAFETY: `mdm` is the live MasterDataManager singleton; every call below
-    // is a resolved getter on a non-null object, checked before use.
     unsafe {
         let Some(m_table) = resolve_obj_method(mdm, "get_masterSingleModeLiveSquare", 0) else {
             return (None, cost);
@@ -387,9 +293,6 @@ fn master_square(square_id: i32) -> (Option<String>, PerformanceTokens) {
     }
 }
 
-/// GameTora's observed technique requirements (checked 2026-09-08):
-/// <https://gametora.com/umamusume/our-grand-concert#lesson-patterns>.
-/// The initial prefix is followed by a repeating cycle.
 const FIRST_WINDOW_INITIAL: &[u8] = &[1, 2, 3];
 const FIRST_WINDOW_LOOP: &[u8] = &[4, 4, 2, 2];
 const MIDDLE_WINDOW_INITIAL: &[u8] = &[2, 2, 2];
@@ -506,18 +409,12 @@ fn update_next_song(observer: &mut NextSongObserver, performance: &GrandLivePerf
     let first_observation = observer.window.is_none();
 
     if window_changed {
-        // A cap increase is the game's concert boundary. A song offer surviving
-        // it is a carried offer; buying that song contributes one lesson to the
-        // new window's first requirement rather than completing that target.
         observer.progress = Progress::Known {
             target: 0,
             techniques: 0,
             carried_song: current_kind == OfferKind::Song,
         };
     } else if first_observation {
-        // Before concert 1, no purchasable songs owned proves which target this
-        // is. At any other attach point, claiming zero could under-count work
-        // already done before the plugin loaded.
         let bought = catalogue_owned_count(performance);
         observer.progress = if window == 1 && current_kind == OfferKind::Song {
             Progress::Known {
@@ -559,8 +456,6 @@ fn update_next_song(observer: &mut NextSongObserver, performance: &GrandLivePerf
                     carried_song,
                 }
             }
-            // An observed song offer is an anchor in concert 1 because every
-            // purchasable owned song necessarily belongs to this first segment.
             Progress::Unknown if window == 1 && current_kind == OfferKind::Song => {
                 let target = catalogue_owned_count(performance);
                 Progress::Known {
@@ -594,8 +489,6 @@ fn update_next_song(observer: &mut NextSongObserver, performance: &GrandLivePerf
     }
 }
 
-/// Snapshot diagnostics, including offer-only changes. These are observations,
-/// not purchase events: multiple purchases between reads may be collapsed.
 fn log_on_change(p: &GrandLivePerformance, next_music_num: Option<i32>) {
     static LAST: Mutex<Option<(GrandLivePerformance, Option<i32>)>> = Mutex::new(None);
     if let Ok(mut guard) = LAST.lock() {
@@ -635,8 +528,6 @@ fn log_on_change(p: &GrandLivePerformance, next_music_num: Option<i32>) {
         p.squares.len(),
         p.squares.iter().filter(|s| s.affordable).count()
     );
-    // Named individually: matching these to the catalogue is by name, so an
-    // unmatched song shows up here as the thing to compare against.
     for song in &p.owned {
         hlog_info!(
             "Grand Live owned song: live_id={} name={:?}",
@@ -782,7 +673,7 @@ mod tests {
         assert!(update_diagnostic_snapshot(&mut last, &p, None));
         p.owned.push(OwnedSong { live_id: 1, name: None });
         assert!(update_diagnostic_snapshot(&mut last, &p, None));
-        p.owned[0].live_id = 2; // Same count, different song.
+        p.owned[0].live_id = 2;
         assert!(update_diagnostic_snapshot(&mut last, &p, None));
         assert!(update_diagnostic_snapshot(&mut last, &p, Some(0)));
         assert!(!update_diagnostic_snapshot(&mut last, &p, Some(0)));

@@ -1,8 +1,3 @@
-//! Compile the telemetry `.proto` schema into Rust with prost.
-//!
-//! Uses `protox` (a pure-Rust protobuf compiler) so the build does NOT depend on
-//! a `protoc` binary being installed — important for CI portability.
-
 use std::path::PathBuf;
 
 fn main() {

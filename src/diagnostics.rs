@@ -1,21 +1,15 @@
-//! Runtime IL2CPP class/field diagnostics.
-//! Dumps field and method info for career-related classes to the log.
-//!
-//! Dev-only tooling: call [`run_diagnostics`] / [`dump_skill_classes`] from a menu hook when needed.
 #![allow(dead_code)]
 
 use std::ffi::{c_void, CStr};
 
 use crate::compat::Sdk;
 
-/// Minimal FieldInfo layout for reading field names and types.
 #[repr(C)]
 struct FieldInfoCompat {
     name: *const std::ffi::c_char,
-    type_: *const c_void, // Il2CppType*
+    type_: *const c_void,
 }
 
-/// Minimal MethodInfo layout (same as in hooks.rs).
 #[repr(C)]
 struct MethodInfoCompat {
     method_pointer: usize,
@@ -34,7 +28,6 @@ struct MethodInfoCompat {
     parameters_count: u8,
 }
 
-/// Resolved IL2CPP runtime functions for type introspection.
 struct TypeIntrospection {
     type_get_name: unsafe extern "C" fn(type_: *const c_void) -> *mut std::ffi::c_char,
     class_get_name: unsafe extern "C" fn(klass: *mut c_void) -> *const std::ffi::c_char,
@@ -43,8 +36,6 @@ struct TypeIntrospection {
 }
 
 impl TypeIntrospection {
-    /// Resolve IL2CPP runtime functions via il2cpp_resolve_symbol.
-    /// Returns None if any symbol fails to resolve.
     fn resolve() -> Option<Self> {
         let sdk = Sdk::get();
         let type_get_name = sdk.resolve_symbol("il2cpp_type_get_name")?;
@@ -52,7 +43,6 @@ impl TypeIntrospection {
         let class_get_fields = sdk.resolve_symbol("il2cpp_class_get_fields")?;
         let free_fn = sdk.resolve_symbol("il2cpp_free")?;
 
-        // SAFETY: Resolved symbols match il2cpp runtime export signatures.
         Some(unsafe {
             Self {
                 type_get_name: std::mem::transmute(type_get_name),
@@ -63,28 +53,23 @@ impl TypeIntrospection {
         })
     }
 
-    /// Get the name of an Il2CppType. Returns "?" on failure.
     fn type_name(&self, type_ptr: *const c_void) -> String {
         if type_ptr.is_null() {
             return "void".to_string();
         }
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         unsafe {
             let name_ptr = (self.type_get_name)(type_ptr);
             if name_ptr.is_null() {
                 return "?".to_string();
             }
             let name = CStr::from_ptr(name_ptr).to_str().unwrap_or("?").to_string();
-            // il2cpp_type_get_name returns an allocated string, free it
             (self.il2cpp_free)(name_ptr as *mut c_void);
             name
         }
     }
 }
 
-/// Classes to probe for career/training state.
 const PROBE_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
-    // (assembly, namespace, class)
     (c"umamusume.dll", c"Gallop", c"SingleModeMainViewController"),
     (c"umamusume.dll", c"Gallop", c"TrainingView"),
     (c"umamusume.dll", c"Gallop", c"TrainingController"),
@@ -95,7 +80,6 @@ const PROBE_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"WorkSingleModeData"),
     (c"umamusume.dll", c"Gallop", c"WorkSingleModeCharaData"),
     (c"umamusume.dll", c"Gallop", c"WorkSingleModeHomeInfo"),
-    // Manager / controller singletons that might hold WorkSingleMode* references
     (c"umamusume.dll", c"Gallop", c"SingleModeSceneController"),
     (c"umamusume.dll", c"Gallop", c"GameSystem"),
     (c"umamusume.dll", c"Gallop", c"GameManager"),
@@ -112,10 +96,7 @@ const PROBE_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"SingleModeDataManager"),
 ];
 
-/// Known field names worth probing.
-/// The plugin API does not expose field iteration, so this is a targeted probe.
 const PROBE_FIELD_NAMES: &[&CStr] = &[
-    // SingleModeMainViewController likely fields
     c"_instance",
     c"_commandId",
     c"_commandType",
@@ -129,7 +110,6 @@ const PROBE_FIELD_NAMES: &[&CStr] = &[
     c"_turnInfo",
     c"_currentTurn",
     c"_turn",
-    // SingleModeChara / HomeInfo / CommandInfo fields
     c"turn",
     c"command_id",
     c"command_type",
@@ -152,7 +132,6 @@ const PROBE_FIELD_NAMES: &[&CStr] = &[
     c"motivation",
     c"fans",
     c"is_playing",
-    // Manager fields that might hold WorkSingleMode* references
     c"_data",
     c"_workData",
     c"_singleModeWorkData",
@@ -168,7 +147,6 @@ const PROBE_FIELD_NAMES: &[&CStr] = &[
     c"_model",
     c"_context",
     c"_currentData",
-    // Common property backing fields
     c"<SelectedTrainingCommandId>k__BackingField",
     c"<TrainingCommandId>k__BackingField",
     c"<IsInTraining>k__BackingField",
@@ -183,7 +161,6 @@ const PROBE_FIELD_NAMES: &[&CStr] = &[
     c"<HomeInfo>k__BackingField",
 ];
 
-/// Dump all methods on a class to the log, including return type names.
 fn dump_methods(class_label: &str, klass: *mut c_void, introspect: Option<&TypeIntrospection>) {
     let sdk = Sdk::get();
     let mut iter: *mut c_void = std::ptr::null_mut();
@@ -196,7 +173,6 @@ fn dump_methods(class_label: &str, klass: *mut c_void, introspect: Option<&TypeI
             break;
         }
 
-        // SAFETY: MethodInfoCompat matches the leading MethodInfo fields used here.
         unsafe {
             let mi = &*(method as *const MethodInfoCompat);
             if !mi.name.is_null() {
@@ -219,20 +195,17 @@ fn dump_methods(class_label: &str, klass: *mut c_void, introspect: Option<&TypeI
     hlog_info!("  {} total methods on {}", count, class_label);
 }
 
-/// Dump ALL fields on a class via il2cpp_class_get_fields iteration.
 fn dump_all_fields(class_label: &str, klass: *mut c_void, introspect: &TypeIntrospection) {
     let mut iter: *mut c_void = std::ptr::null_mut();
     let mut count = 0u32;
 
     hlog_info!("  All fields on {}:", class_label);
     loop {
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         let field = unsafe { (introspect.class_get_fields)(klass, &mut iter) };
         if field.is_null() {
             break;
         }
 
-        // SAFETY: Reading field or calling method on non-null IL2CPP object pointer.
         unsafe {
             let fi = &*(field as *const FieldInfoCompat);
             let field_name = if fi.name.is_null() {
@@ -255,7 +228,6 @@ fn dump_all_fields(class_label: &str, klass: *mut c_void, introspect: &TypeIntro
 }
 
 fn field_name_from_info(field: *mut c_void) -> &'static str {
-    // SAFETY: FieldInfoCompat matches the leading FieldInfo field used here.
     unsafe {
         let fi = &*(field as *const FieldInfoCompat);
         if fi.name.is_null() {
@@ -291,7 +263,6 @@ fn probe_fields(class_label: &str, klass: *mut c_void) {
     );
 }
 
-/// Check if a class has a singleton-like `_instance` static field and try to get the instance.
 fn probe_singleton(class_label: &str, klass: *mut c_void) {
     if let Some(instance) = Sdk::get().get_singleton(klass.cast()) {
         hlog_info!("  ★ {} has LIVE singleton instance at {:?}", class_label, instance);
@@ -300,7 +271,6 @@ fn probe_singleton(class_label: &str, klass: *mut c_void) {
     }
 }
 
-/// Deep-dive dump for a specific class: full field iteration + methods with return types.
 fn deep_dive_class(label: &str, klass: *mut c_void, introspect: &TypeIntrospection) {
     hlog_info!("╔══ DEEP DIVE: {} (klass={:?}) ══╗", label, klass);
     probe_singleton(label, klass);
@@ -309,7 +279,6 @@ fn deep_dive_class(label: &str, klass: *mut c_void, introspect: &TypeIntrospecti
     hlog_info!("╚══ END DEEP DIVE: {} ══╝", label);
 }
 
-/// Classes that get the full deep-dive treatment (field iteration + return types).
 const DEEP_DIVE_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"WorkDataManager"),
     (c"umamusume.dll", c"Gallop", c"WorkSingleModeData"),
@@ -326,13 +295,11 @@ const DEEP_DIVE_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"SkillBase"),
 ];
 
-/// Run the full diagnostic dump. Call from a menu button click.
 pub fn run_diagnostics() {
     let sdk = Sdk::get();
 
     hlog_info!("=== TRAINING TRACKER DIAGNOSTICS START ===");
 
-    // Resolve type introspection functions for enhanced dumps
     let introspect = TypeIntrospection::resolve();
     if introspect.is_some() {
         hlog_info!("Type introspection: AVAILABLE (will show return types and all fields)");
@@ -340,7 +307,6 @@ pub fn run_diagnostics() {
         hlog_warn!("Type introspection: UNAVAILABLE (fallback to basic dump)");
     }
 
-    // Phase 1: Deep-dive on key classes (full field iteration + return types)
     if let Some(ref intro) = introspect {
         hlog_info!("\n=== PHASE 1: DEEP DIVE ON KEY CLASSES ===");
         for &(asm, ns, class) in DEEP_DIVE_CLASSES {
@@ -389,7 +355,6 @@ pub fn run_diagnostics() {
     hlog_info!("=== TRAINING TRACKER DIAGNOSTICS END ===");
 }
 
-/// Focused dump of skill-related classes for wiring up the skills panel.
 const SKILL_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"AcquiredSkill"),
     (c"umamusume.dll", c"Gallop", c"SkillTips"),
@@ -401,7 +366,6 @@ const SKILL_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"MasterSkillData"),
     (c"umamusume.dll", c"Gallop", c"SkillDataManager"),
     (c"umamusume.dll", c"Gallop", c"WorkSkillData"),
-    // Friendship / bond / evaluation classes
     (c"umamusume.dll", c"Gallop", c"EvaluationInfo"),
     (c"umamusume.dll", c"Gallop", c"WorkSingleModeEvaluationInfo"),
     (c"umamusume.dll", c"Gallop", c"SingleModeEvaluationInfo"),
@@ -411,10 +375,8 @@ const SKILL_CLASSES: &[(&CStr, &CStr, &CStr)] = &[
     (c"umamusume.dll", c"Gallop", c"SingleModeEvaluation"),
     (c"umamusume.dll", c"Gallop", c"MasterSingleModeEvaluation"),
     (c"umamusume.dll", c"Gallop", c"TrainingPartnerInfo"),
-    // Skill cost / master data utilities
     (c"umamusume.dll", c"Gallop", c"MasterDataUtil"),
     (c"umamusume.dll", c"Gallop", c"MasterSingleModeSkillNeedPoint"),
-    // Master data instance holders
     (c"umamusume.dll", c"Gallop", c"MasterDataManager"),
     (c"umamusume.dll", c"Gallop", c"MasterHolder"),
     (c"umamusume.dll", c"Gallop", c"MasterBanker"),
@@ -454,13 +416,11 @@ pub fn dump_skill_classes() {
         }
     }
 
-    // Phase 2: Introspect the actual AcquiredSkill class from a live list element
     hlog_info!("\n=== LIVE ACQUIRED SKILL INTROSPECTION ===");
     if let Some((list_ptr, count)) = honse_memory::read_acquired_skill_list() {
         hlog_info!("_acquiredSkillList: {} items (list={:?})", count, list_ptr);
 
         if count > 0 {
-            // SAFETY: IL2CPP list object layout — klass at head; get_Item from resolved MethodInfo.
             unsafe {
                 let list_klass = *(list_ptr as *const *mut c_void);
                 let Some(m_get_item) = sdk.get_method(list_klass.cast(), "get_Item", 1) else {
@@ -524,7 +484,6 @@ pub fn dump_skill_classes() {
 
     hlog_info!("\n=== NESTED CLASS PROBE ===");
     if let Some(image) = sdk.get_assembly_image("umamusume.dll") {
-        // AcquiredSkill / SkillTips might be nested inside these parent classes
         let parent_candidates: &[(&CStr, &str)] = &[
             (c"WorkSingleModeCharaData", "WorkSingleModeCharaData"),
             (c"SingleModeChara", "SingleModeChara"),
@@ -541,7 +500,6 @@ pub fn dump_skill_classes() {
             (c"SkillTips", "SkillTips"),
             (c"SkillData", "SkillData"),
             (c"Skill", "Skill"),
-            // Friendship / evaluation nested classes
             (c"EvaluationInfo", "EvaluationInfo"),
             (c"Evaluation", "Evaluation"),
             (c"SupportCard", "SupportCard"),
@@ -587,13 +545,11 @@ pub fn dump_skill_classes() {
     hlog_info!("=== SKILL CLASS DIAGNOSTICS END ===");
 }
 
-/// Log `Gallop.SingleModeDefine.SkillTag` enum constants (for mapping distance/style filters).
 pub fn dump_skill_tag_enum() {
     let sdk = Sdk::get();
     let Some(img) = sdk.get_assembly_image("umamusume.dll") else {
         return;
     };
-    // SkillTag is nested under Gallop.SingleModeDefine (MasterSkillData.SkillData uses it).
     let tag_klass = sdk
         .get_class(img, "Gallop", "SingleModeDefine")
         .and_then(|parent| sdk.find_nested_class(parent, "SkillTag"));

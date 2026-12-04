@@ -1,5 +1,3 @@
-//! Safe Rust wrapper over upstream hachimi-edge's C `get_api` plugin surface.
-
 pub mod api;
 pub mod entry;
 pub mod ffi;

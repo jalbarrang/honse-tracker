@@ -1,12 +1,3 @@
-//! On-disk telemetry config (path injected by the caller, typically
-//! `<edge base dir>/telemetry.json` or similar — no fork-host coupling).
-//!
-//! Telemetry defaults to **disabled** so normal users are never affected. Every
-//! field is `#[serde(default)]` for forward/backward compatibility.
-//!
-//! Authentication is optional. This crate reads `auth_token` from the
-//! configured `install.json`; it never generates, rewrites, or logs the token.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -28,22 +19,16 @@ impl Default for Channels {
     }
 }
 
-/// Authentication settings. The token itself never lives in `telemetry.json`;
-/// only the location of its `install.json` can be overridden.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Auth {
-    /// Path to the `install.json` file holding `auth_token`.
-    /// `None` resolves the default data root under `%LOCALAPPDATA%`.
     #[serde(default)]
     pub token_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
-    /// Master switch. Default `false`.
     #[serde(default)]
     pub enabled: bool,
-    /// Ingest URL. Only `http://host:port/path` is supported.
     #[serde(default = "default_endpoint")]
     pub endpoint: String,
     #[serde(default)]
@@ -72,8 +57,6 @@ fn default_endpoint() -> String {
 }
 
 impl Config {
-    /// Load from `path`. A missing file or any parse error yields the disabled
-    /// default (telemetry never breaks the plugin).
     #[must_use]
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
@@ -82,17 +65,12 @@ impl Config {
         }
     }
 
-    /// The `install.json` this config reads the bearer token from: the explicit
-    /// `auth.token_file` override, else the default install file.
     #[must_use]
     pub fn token_file(&self) -> Option<PathBuf> {
         self.auth.token_file.clone().or_else(default_token_file)
     }
 }
 
-/// Default install file:
-/// `%LOCALAPPDATA%\dreki-gg\honse-tracker\data\install.json`. Returns `None`
-/// when `LOCALAPPDATA` is unset.
 #[must_use]
 pub fn default_token_file() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?;
@@ -105,9 +83,6 @@ pub fn default_token_file() -> Option<PathBuf> {
     )
 }
 
-/// Read the per-install bearer token (`auth_token`) from `install.json`.
-/// Returns `None` for a missing/unreadable file, malformed
-/// JSON, or an absent/empty token. The token is never logged.
 #[must_use]
 pub fn load_token(path: &Path) -> Option<BearerToken> {
     let text = std::fs::read_to_string(path).ok()?;
@@ -119,8 +94,6 @@ pub fn load_token(path: &Path) -> Option<BearerToken> {
     Some(BearerToken::new(token.to_string()))
 }
 
-/// Per-install bearer token with a redacted `Debug` so the secret cannot leak
-/// through logging or panic formatting.
 #[derive(Clone, PartialEq, Eq)]
 pub struct BearerToken(String);
 
@@ -130,7 +103,6 @@ impl BearerToken {
         Self(token)
     }
 
-    /// The raw token, for constructing the `Authorization` header only.
     #[must_use]
     pub(crate) fn expose(&self) -> &str {
         &self.0
@@ -143,7 +115,6 @@ impl std::fmt::Debug for BearerToken {
     }
 }
 
-/// Parsed `http://host:port/path` endpoint for the raw HTTP transport.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub host: String,
@@ -152,8 +123,6 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Parse an `http://host[:port]/path` URL. Returns `None` for unsupported
-    /// schemes (e.g. `https`) or malformed input.
     #[must_use]
     pub fn parse(url: &str) -> Option<Self> {
         let rest = url.strip_prefix("http://")?;
@@ -208,7 +177,6 @@ mod tests {
 
     #[test]
     fn default_token_file_is_the_sidecar_install_file() {
-        // Skip on machines without LOCALAPPDATA (non-Windows CI).
         if let Some(path) = default_token_file() {
             let s = path.to_string_lossy().replace('\\', "/");
             assert!(

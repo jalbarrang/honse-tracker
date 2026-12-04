@@ -1,9 +1,3 @@
-//! Hosted-data sync orchestration: hash-diff, download changed, persist cache.
-//!
-//! Ported from fork `hosted_data/updater.rs`. Notifications go through
-//! edge-sdk `Sdk::show_notification`. Data-dir root comes from edge-sdk
-//! `data_path` / `hachimi_get_data_path`.
-
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -18,10 +12,6 @@ use super::{
     DataSet,
 };
 
-/// Pure hash-diff: which manifest files need (re)download.
-///
-/// Returns `(filename, remote_hash)` pairs. Used by tests without touching disk
-/// beyond the provided `file_exists` predicate.
 pub fn files_needing_fetch(
     remote: &[(String, String)],
     cache: &CacheManifest,
@@ -62,7 +52,6 @@ impl Updater {
         }
     }
 
-    /// Spawn a background sync with the production [`UreqFetcher`].
     pub fn sync(self: Arc<Self>, notify: bool) {
         let log_target = self.set.log_target;
         let _ = std::thread::Builder::new()
@@ -78,7 +67,6 @@ impl Updater {
             });
     }
 
-    /// Sync using an injected fetcher (tests + production).
     pub fn sync_with_fetcher(&self, fetcher: &dyn Fetcher, notify: bool) -> Result<usize, FetchError> {
         let Ok(_guard) = self.sync_mutex.try_lock() else {
             return Ok(0);
@@ -140,7 +128,6 @@ impl Updater {
             };
             match fetched {
                 Ok(bytes) => {
-                    // Optional integrity check when hash looks like blake3 hex.
                     if remote_hash.len() == 64 {
                         let actual = blake3::hash(&bytes).to_hex().to_string();
                         if actual != *remote_hash {
@@ -182,10 +169,6 @@ impl Updater {
 fn resolve_data_dir(subdir: &str) -> Option<PathBuf> {
     let sdk = Sdk::try_get()?;
     if subdir.is_empty() {
-        // data_path("") joins "" → data root; but our sanitizer rejects empty?
-        // Use data_path(".") then parent, or call get_data_path via empty join.
-        // edge-sdk data_path rejects ".." but "" has no root — Path::new("").join works.
-        // Safer: resolve a sentinel then take parent.
         let probe = sdk.data_path("_")?;
         probe.parent().map(Path::to_path_buf)
     } else {
@@ -201,7 +184,6 @@ fn write_json_atomic(path: &Path, value: &impl serde::Serialize) -> Result<(), F
     Ok(())
 }
 
-/// Test-only sync against an explicit data directory (no Sdk required).
 #[cfg(test)]
 pub fn sync_to_dir(set: &DataSet, data_dir: &Path, base_url: &str, fetcher: &dyn Fetcher) -> Result<usize, FetchError> {
     let cache_path = data_dir.join(set.cache_filename);
@@ -283,10 +265,10 @@ mod tests {
         cache.files.insert("b.json".into(), "hash_b_old".into());
 
         let remote = vec![
-            ("a.json".into(), "hash_a".into()),     // unchanged + exists → skip
-            ("b.json".into(), "hash_b_new".into()), // changed → fetch
-            ("c.json".into(), "hash_c".into()),     // missing from cache → fetch
-            ("d.json".into(), "hash_d".into()),     // cached but file missing → fetch
+            ("a.json".into(), "hash_a".into()),
+            ("b.json".into(), "hash_b_new".into()),
+            ("c.json".into(), "hash_c".into()),
+            ("d.json".into(), "hash_d".into()),
         ];
         let mut cache2 = cache.clone();
         cache2.files.insert("d.json".into(), "hash_d".into());
@@ -316,7 +298,6 @@ mod tests {
         assert_eq!(n, 1);
         assert!(dir.path().join("skills.json").is_file());
 
-        // Second sync: unchanged → 0.
         let n2 = sync_to_dir(&GAMETORA, dir.path(), base, &fetcher).unwrap();
         assert_eq!(n2, 0);
     }
@@ -328,7 +309,6 @@ mod tests {
             source: Some("test".into()),
             files: HashMap::from([("a.json".into(), "abc".into())]),
         };
-        // Re-parse via serde to confirm shape.
         let json = serde_json::to_string(&serde_json::json!({
             "generated_at": m.generated_at,
             "source": m.source,
@@ -337,6 +317,6 @@ mod tests {
         .unwrap();
         let parsed: client::HostedManifest = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.files.get("a.json").map(String::as_str), Some("abc"));
-        let _ = TRACKER; // keep import used
+        let _ = TRACKER;
     }
 }
