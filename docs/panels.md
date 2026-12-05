@@ -95,10 +95,10 @@ files: the insight tree's icons live in the two atlases the scenario screen load
 (`SingleModeScenarioVenus` for its frames and buttons, `SingleModeScenarioVenusSpiritIcon`
 for the fragments, spirits and venus spirits), and the game's own lookup builds a
 sprite name from the spirit row and hands back the sprite. The plugin asks that
-lookup for each slot the run reports — fragment below the eighth slot, spirit for
-the merged nodes, venus above them — and copies the pixels out of the atlas it
-lands in, caching one upload per atlas and drawing each tile from its own
-rectangle. The answer comes from the run's rows, so the art is there without the
+lookup for each slot the run reports — the eight bottom slots are fragments, nine
+to fourteen are spirits, the fifteenth is the venus — and copies the pixels out of
+the atlas it lands in, caching one upload per atlas and drawing each tile from its
+own rectangle. The answer comes from the run's rows, so the art is there without the
 insight-tree screen having been opened. Nothing is extracted, downloaded or
 redistributed — the pixels come from the copy the game already has in memory. A
 tile the plugin has no art for keeps its colour fill, and a texture the engine
@@ -112,10 +112,9 @@ sprite. Those tiles show the flat icon.
 The evidence is `dump.cs` and the decompiled bodies from the Global build of
 2026-12-01 (Unity 2022.3.62f2, `GameAssembly.dll` sha256 `b6477a3c…6598b`).
 `AtlasSpritePath.SingleModeScenarioVenus` dispatches `GetSpiritIconSprite(spirit, slot)`
-on the slot number: nine to fourteen is a spirit, below nine a fragment, above
-fourteen the venus. Its one-argument siblings address a different family in the
-other atlas by `id - 1`, which is why the slot number has to be carried through
-rather than derived from the spirit id.
+on the slot number rather than the spirit id, and its one-argument siblings address
+a different family in the other atlas by `id - 1`; the atlas load, the key it is
+held under and the readback are on [asset-loading.md](asset-loading.md).
 
 The pyramid is drawn in the game's own shape: eight fragment slots on the bottom
 row, then four, two, and the goddess herself at the top — fifteen slots, matching
