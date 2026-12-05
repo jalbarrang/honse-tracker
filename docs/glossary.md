@@ -179,15 +179,10 @@ the five stats, energy, and the scenario state, because a purchase moves those
 and nothing else. (`crates/honse-memory/src/snapshot.rs`)
 
 **Settled turn** — a turn that has finished changing: the command view is
-rebuilt and actionable. The only moment a full career read is allowed, and the
-unit telemetry publishes.
+rebuilt and actionable. The only moment a full career read is allowed.
 
-**Capture** — one settled-turn read, published once. Requests are held and
-coalesced until the lifecycle permits one.
-
-**Epoch** — a career's namespace for capture ids, restarted on a new career, a
-deck change, or a turn rewind. Without it, an untouched turn 1 of the same
-trainee in two careers would produce the same id twice.
+**Capture** — one settled-turn read. Requests are held and coalesced until the
+lifecycle permits one.
 
 **Deadline** — Independent Training's landing time, remembered so the
 notification can fire off the wall clock rather than off anything on screen.
@@ -226,14 +221,9 @@ game reports, never subtracted.
 `Through(n)` is that concert and every one before it, what you actually still
 owe. (`song_plan.rs`)
 
-**Career viewer** — `crates/career-viewer`, a local site that browses saved
-Independent Training careers with the game's own art, linked from hakuraku.moe.
-Outside the workspace's `default-members`, so a deploy build never compiles it.
-
-**Shared tables** — `crates/honse-career-meta`: the rank ladder, stat-rank
-sprites, career calendar and condition names. Its own crate rather than a module
-because the viewer needs them too and the plugin drags in the SDK, the overlay
-and D3D11 — nothing a viewer should link to look up a badge.
+**Shared tables** — the rank ladder, stat-rank sprites, career calendar and
+condition names. Their own crate rather than a module so they carry their own
+tests and need no game access to check.
 
 ## Windows input
 
@@ -301,9 +291,6 @@ settings, panel positions and song plan. One owner (`config.rs`) writes it, beca
 `PluginConfig` round-trips a whole file and two owners sharing one path would
 erase each other. Replaces `honseTrackerConfig.json`, `overlayLayout.json` and
 `songPlan.json`, which the first launch folds in and then leaves alone.
-
-**`telemetry.json`** — telemetry endpoint and token. Absent means telemetry is
-off, which is the default.
 
 **`hachimi/config.json`** — where the DLL is listed under `load_libraries` so
 Edge loads it at startup.

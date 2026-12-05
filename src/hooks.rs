@@ -5,6 +5,7 @@ use crate::compat::{capability, event, Sdk};
 extern "C" fn on_frame(_event_id: u32, _data: *const c_void, _userdata: *mut c_void) {
     crate::career_poll::tick();
     crate::idle_training::tick();
+    honse_memory::poll_venus_live();
 }
 
 extern "C" fn on_view_change(_event_id: u32, data: *const c_void, _userdata: *mut c_void) {
@@ -21,7 +22,6 @@ extern "C" fn on_shutdown(_event_id: u32, _data: *const c_void, _userdata: *mut 
     crate::career_poll::shutdown();
     crate::command_hooks::uninstall();
     crate::apply_hooks::uninstall();
-    hachimi_telemetry::shutdown();
     hlog_info!("Shutdown: capture stopped, hooks removed");
 }
 

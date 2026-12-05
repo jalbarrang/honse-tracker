@@ -2,7 +2,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering as AtomicOrder
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hachimi_telemetry::{pb, Message};
 use honse_memory::{EvaluationInfo, FiredEvent};
 
 use crate::compat::Sdk;
@@ -164,65 +163,6 @@ extern "C" fn refresh_scenario_cb() {
     SCENARIO_REFRESH_SCHEDULED.store(false, AtomicOrdering::Release);
 }
 
-struct EpochState {
-    epoch_ms: u64,
-    last_turn: i32,
-    last_fingerprint: [u8; 32],
-}
-
-static EPOCH: Mutex<Option<EpochState>> = Mutex::new(None);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CaptureDecision {
-    Publish { epoch_ms: u64 },
-    DuplicateContent,
-}
-
-fn epoch_decide(
-    state: &mut Option<EpochState>,
-    now_ms: u64,
-    turn: i32,
-    fingerprint: [u8; 32],
-    deck_changed: bool,
-) -> CaptureDecision {
-    let new_epoch = match state.as_ref() {
-        None => true,
-        Some(s) => deck_changed || turn < s.last_turn,
-    };
-    if new_epoch {
-        *state = Some(EpochState {
-            epoch_ms: now_ms,
-            last_turn: turn,
-            last_fingerprint: fingerprint,
-        });
-        return CaptureDecision::Publish { epoch_ms: now_ms };
-    }
-    let s = state.as_mut().expect("checked above");
-    if s.last_fingerprint == fingerprint {
-        return CaptureDecision::DuplicateContent;
-    }
-    s.last_turn = turn;
-    s.last_fingerprint = fingerprint;
-    CaptureDecision::Publish { epoch_ms: s.epoch_ms }
-}
-
-fn fingerprint(turn: &pb::SettledTurn) -> [u8; 32] {
-    debug_assert!(
-        turn.capture_id.is_empty() && turn.captured_at_ms == 0,
-        "fingerprint must run before identity is stamped"
-    );
-    *blake3::hash(&turn.encode_to_vec()).as_bytes()
-}
-
-fn capture_id_for(epoch_ms: u64, turn: i32, fingerprint: &[u8; 32]) -> String {
-    use std::fmt::Write;
-    let mut id = format!("e{epoch_ms:x}-t{turn}-");
-    for b in &fingerprint[..6] {
-        let _ = write!(id, "{b:02x}");
-    }
-    id
-}
-
 static VIEW_POLL_ARMED: AtomicBool = AtomicBool::new(false);
 
 fn arm_view_poll() {
@@ -262,12 +202,6 @@ extern "C" fn capture_settled_turn_cb() {
 
 fn career_inactive() {
     advance_lifecycle(CareerEvent::Reset);
-    let mut guard = EPOCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let was_active = guard.take().is_some();
-    drop(guard);
-    if was_active {
-        hlog_info!(target: "training-tracker", "career ended \u{2014} capture epoch closed");
-    }
     crate::ui::clear();
     reset_career_state();
     disarm_view_poll();
@@ -292,7 +226,6 @@ fn capture_settled_turn_inner() {
 
     let skills = honse_memory::read_acquired_skills();
     let evaluations = honse_memory::read_evaluations();
-    let skill_points = honse_memory::read_skill_points();
 
     let support_ids = honse_memory::read_equipped_support_ids();
     let deck_changed = PREV_SUPPORT_IDS
@@ -314,38 +247,14 @@ fn capture_settled_turn_inner() {
     if let Some(s) = snapshot.as_ref() {
         crate::ui::publish(s);
     }
+    honse_memory::venus_art::harvest();
+    crate::venus_art_hook::flush_report();
     log_career_diagnostic(&evaluations, &support_ids, &fired_events);
-
-    let reserved_races = honse_memory::read_reserved_races();
 
     if let Ok(mut prev) = PREV_SUPPORT_IDS.lock() {
         prev.clone_from(&support_ids);
     }
 
-    let mut turn_pb = crate::telemetry::settled_turn_to_pb(&crate::telemetry::SettledTurnInput {
-        capture_id: "",
-        captured_at_ms: 0,
-        snapshot: snapshot.as_ref(),
-        skills: &skills,
-        evaluations: &evaluations,
-        skill_points,
-        support_ids: &support_ids,
-        reserved_races: &reserved_races,
-    });
-    let fp = fingerprint(&turn_pb);
-    let turn_no = snapshot.as_ref().map_or(0, |s| s.current_turn);
-    let decision = {
-        let mut guard = EPOCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        epoch_decide(&mut guard, now_ms(), turn_no, fp, deck_changed)
-    };
-    match decision {
-        CaptureDecision::DuplicateContent => {}
-        CaptureDecision::Publish { epoch_ms } => {
-            turn_pb.capture_id = capture_id_for(epoch_ms, turn_no, &fp);
-            turn_pb.captured_at_ms = now_ms();
-            crate::telemetry::publish_settled_turn(turn_pb);
-        }
-    }
     arm_view_poll();
 }
 
@@ -465,9 +374,6 @@ pub fn shutdown() {
     SCHEDULED_SINCE_MS.store(0, AtomicOrdering::Release);
     LIFECYCLE_STATE.store(CareerState::Idle as u8, AtomicOrdering::Release);
     disarm_view_poll();
-    if let Ok(mut guard) = EPOCH.lock() {
-        *guard = None;
-    }
     reset_career_state();
 }
 
@@ -484,7 +390,6 @@ mod tests {
         SCHEDULED_SINCE_MS.store(0, AtomicOrdering::Release);
         LIFECYCLE_STATE.store(CareerState::Idle as u8, AtomicOrdering::Release);
         VIEW_POLL_ARMED.store(false, AtomicOrdering::Release);
-        *EPOCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     fn lock() -> std::sync::MutexGuard<'static, ()> {
@@ -592,109 +497,6 @@ mod tests {
             "a view change holds a capture request for the next settled state"
         );
         assert!(!take_schedule_slot(now_ms()));
-    }
-
-    fn fp(byte: u8) -> [u8; 32] {
-        [byte; 32]
-    }
-
-    #[test]
-    fn first_capture_starts_epoch_and_publishes() {
-        let mut state = None;
-        assert_eq!(
-            epoch_decide(&mut state, 1000, 5, fp(1), false),
-            CaptureDecision::Publish { epoch_ms: 1000 }
-        );
-        assert!(state.is_some());
-    }
-
-    #[test]
-    fn duplicate_content_from_overlapping_edges_publishes_once() {
-        let mut state = None;
-        assert!(matches!(
-            epoch_decide(&mut state, 1000, 5, fp(1), false),
-            CaptureDecision::Publish { .. }
-        ));
-        assert_eq!(
-            epoch_decide(&mut state, 1500, 5, fp(1), false),
-            CaptureDecision::DuplicateContent
-        );
-    }
-
-    #[test]
-    fn changed_same_turn_content_publishes_new_capture() {
-        let mut state = None;
-        assert!(matches!(
-            epoch_decide(&mut state, 1000, 5, fp(1), false),
-            CaptureDecision::Publish { .. }
-        ));
-        assert_eq!(
-            epoch_decide(&mut state, 1500, 5, fp(2), false),
-            CaptureDecision::Publish { epoch_ms: 1000 }
-        );
-    }
-
-    #[test]
-    fn turn_advance_publishes_once_within_same_epoch() {
-        let mut state = None;
-        let _ = epoch_decide(&mut state, 1000, 5, fp(1), false);
-        assert_eq!(
-            epoch_decide(&mut state, 2000, 6, fp(2), false),
-            CaptureDecision::Publish { epoch_ms: 1000 }
-        );
-        assert_eq!(
-            epoch_decide(&mut state, 2500, 6, fp(2), false),
-            CaptureDecision::DuplicateContent
-        );
-    }
-
-    #[test]
-    fn turn_rewind_and_deck_change_start_new_epochs() {
-        let mut state = None;
-        let _ = epoch_decide(&mut state, 1000, 40, fp(1), false);
-        assert_eq!(
-            epoch_decide(&mut state, 5000, 1, fp(1), false),
-            CaptureDecision::Publish { epoch_ms: 5000 }
-        );
-        assert_eq!(
-            epoch_decide(&mut state, 9000, 2, fp(1), true),
-            CaptureDecision::Publish { epoch_ms: 9000 }
-        );
-    }
-
-    #[test]
-    fn capture_ids_are_stable_and_content_addressed() {
-        let a = capture_id_for(0x1234, 12, &fp(0xAB));
-        assert_eq!(a, "e1234-t12-abababababab");
-        assert_eq!(a, capture_id_for(0x1234, 12, &fp(0xAB)));
-        assert_ne!(a, capture_id_for(0x1234, 12, &fp(0xCD)));
-        assert_ne!(a, capture_id_for(0x9999, 12, &fp(0xAB)));
-        assert_ne!(a, capture_id_for(0x1234, 13, &fp(0xAB)));
-    }
-
-    #[test]
-    fn fingerprint_is_stable_for_identical_content() {
-        let turn = pb::SettledTurn {
-            capture_id: String::new(),
-            captured_at_ms: 0,
-            snapshot: Some(pb::CareerSnapshot {
-                is_playing: true,
-                current_turn: 7,
-                speed: 500,
-                ..Default::default()
-            }),
-            extras: Some(pb::CareerExtras {
-                skill_points: Some(120),
-                ..Default::default()
-            }),
-        };
-        let unchanged = turn.clone();
-        assert_eq!(fingerprint(&turn), fingerprint(&unchanged));
-        let mut changed = turn;
-        if let Some(s) = changed.snapshot.as_mut() {
-            s.speed = 501;
-        }
-        assert_ne!(fingerprint(&changed), fingerprint(&unchanged));
     }
 
     #[test]

@@ -19,38 +19,6 @@ fn plugin_init() -> bool {
     );
 
     let sdk = Sdk::get();
-    let telem_path = sdk.host_data_path("telemetry.json").or_else(|| {
-        let fallback = edge_sdk::Sdk::get().base_dir()?.join("telemetry.json");
-        if fallback.exists() {
-            hlog_info!(target: "training-tracker", "telemetry.json found via base_dir fallback: {}", fallback.display());
-            Some(fallback)
-        } else {
-            hlog_warn!(target: "training-tracker", "telemetry.json not found at data_path (unavailable) or base_dir ({})", fallback.display());
-            None
-        }
-    });
-    hlog_info!(target: "training-tracker", "Telemetry config path: {:?}", telem_path);
-    match hachimi_telemetry::init(telem_path) {
-        hachimi_telemetry::InitOutcome::Disabled => {
-            hlog_info!(target: "training-tracker", "Telemetry disabled (no telemetry.json or enabled=false)");
-        }
-        hachimi_telemetry::InitOutcome::Enabled { endpoint } => {
-            hlog_info!(target: "training-tracker", "Telemetry enabled \u{2192} {endpoint}");
-        }
-        hachimi_telemetry::InitOutcome::InvalidEndpoint(url) => {
-            hlog_error!(
-                target: "training-tracker",
-                "Telemetry stays OFF: telemetry.json endpoint is unusable: {url}"
-            );
-        }
-        hachimi_telemetry::InitOutcome::MissingToken(tried) => {
-            hlog_error!(
-                target: "training-tracker",
-                "Telemetry stays OFF: no auth token readable at {tried}"
-            );
-            sdk.show_notification("Training Tracker: telemetry off \u{2014} auth token unavailable");
-        }
-    }
 
     crate::config::load();
 
@@ -87,17 +55,15 @@ unsafe extern "C" fn on_game_initialized(_userdata: *mut c_void) {
     if apply_hooks::install() {
         hlog_info!(target: "training-tracker", "Apply response hooks installed");
     }
+    if crate::venus_art_hook::install() {
+        hlog_info!(target: "training-tracker", "Insight-tree art hook installed");
+    }
 
     let settings = crate::config::read(|file| file.settings.clone());
 
     if settings.skip_race_skill_cutins {
         race_cutin::set_enabled(true);
     }
-
-    let urls = crate::config::read(|file| file.hosted_data.clone());
-    std::thread::spawn(move || {
-        honse_services::sync_all_from_config(&urls, true);
-    });
 }
 
 #[cfg(target_os = "windows")]

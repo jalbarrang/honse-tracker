@@ -52,7 +52,6 @@ mod career_poll;
 pub(crate) mod class_dump;
 pub(crate) mod config;
 mod deck_bonuses;
-mod eval_data;
 mod evaluation;
 mod hooks;
 mod idle_training;
@@ -60,8 +59,8 @@ mod master_data;
 pub(crate) mod planner_export;
 pub(crate) mod race_cutin;
 mod song_plan;
-mod telemetry;
 mod ui;
+mod venus_art_hook;
 
 pub(crate) fn suspend_reads_for_command() {
     career_poll::enter_command();

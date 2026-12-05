@@ -87,8 +87,8 @@ the main thread. The conditions:
 The callback re-checks the lifecycle before touching memory — the schedule-time
 check is not the protection, the run-time one is — and consumes the request
 before reading, so an edge that fires during the read re-requests and is not
-lost. The read and the telemetry publish sit behind a panic guard: one bad frame
-must not unwind across the `extern "C"` boundary and must not wedge the loop.
+lost. The read sits behind a panic guard: one bad frame must not unwind across the
+`extern "C"` boundary and must not wedge the loop.
 
 ## The one read outside the gate
 
@@ -104,25 +104,6 @@ not any master-data lookup that is not the scenario's own. It is rate-limited to
 a few times a second, which is far more than a human buying things needs. It
 never grants itself permission; the caller decides when it is safe, and the
 screen is re-checked on the main thread immediately before the read.
-
-## Capture identity and deduplication
-
-Several edges can fire for one settled turn (a command completion and a view
-return, for instance). Publishing each one would put three identical rows in the
-telemetry stream, so:
-
-- a completed turn's content is hashed **before** identity is stamped, so two
-  reads of the same game state fingerprint identically;
-- an identical fingerprint to the previous capture is suppressed;
-- changed content on the same turn publishes under a new capture id.
-
-A career epoch namespaces capture ids. A new epoch starts on the first capture of
-an active career, on a deck change, and on a turn rewind — both of the latter
-signal a new career even when the game keeps reporting the career as playing
-across the transition. Because the epoch timestamp is part of the id, identical
-content in two distinct careers (an untouched turn 1 of the same trainee and
-deck) cannot collide on the store's primary key. Retries of an already-published
-body reuse the identical encoded bytes, so at-least-once delivery is safe.
 
 ## Screen identity versus policy
 

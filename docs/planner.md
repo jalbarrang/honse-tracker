@@ -155,11 +155,11 @@ skill_score  = round(grade_value × aptitude_multiplier)     per non-unique skil
 unique_bonus = unique_level × (170 if star ≥ 3 else 120)
 ```
 
-- `grade_value`, aptitude role and the unique flag come from a sidecar file
-  (`skill_grades.json`) that the host downloads into the game data directory,
-  with a copy next to the plugin for development. It is generated offline from
-  the game's master database plus an affinity-role source, and published as data
-  so it can be updated per game version without rebuilding the DLL.
+- `grade_value`, the unique flag and the aptitude role come from the client's own
+  `master.mdb`: the value and the rarity are columns, and the role is the
+  activation condition's own distance, surface and running-style tests. Nothing
+  is downloaded, so a skill the old published table never listed — every
+  evolution skill, for one — is scored like any other.
 - Aptitude multipliers use a bucket table; compound roles — a skill usable by
   several styles — take the best multiplier per category and multiply across
   categories.

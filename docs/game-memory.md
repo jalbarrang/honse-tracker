@@ -295,7 +295,7 @@ over non-guest partners only.
 
 ## The career snapshot
 
-One read assembles everything a panel or a telemetry frame can need: stats,
+One read assembles everything a panel can need: stats,
 energy, fans, turn, motivation, skill points, per-stat caps (live, including
 scenario raises — never a constant), the ten race aptitudes
 (`RaceDefine.ProperGrade`: Null=0, G=1 … S=8), card star/rarity, training

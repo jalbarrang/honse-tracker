@@ -1,11 +1,12 @@
 # Idle career file format
 
 One file per finished Independent Training, written by earlier builds of the
-plugin and read by the career viewer. `format_version` is 1.
+plugin. `format_version` is 1. The plugin no longer writes them and nothing reads
+them; the shape is recorded because the files still exist on disk.
 
 `idle-career-format.example.json` next to this file is a complete, trimmed
-example. The shared crate's tests parse it and re-serialise it, so it is by
-construction a file the viewer accepts.
+example. Tests in the workspace parse it, so it is by construction a file written
+to this shape.
 
 ## Shape
 
@@ -38,7 +39,7 @@ Two halves, with a hard line between them:
   `IdleSingleModeEndResponse` (or `...ResultResponse`) as the client held it,
   walked field by field through IL2CPP reflection: the game's own key names,
   its types, its nulls. Nothing is resolved to a name, no enum is spelled out,
-  no field is renamed. Readability is the viewer's job.
+  no field is renamed. Resolving it to names is the reader's job.
 
 ## Envelope keys
 
@@ -114,8 +115,8 @@ explanation lives in one place at the top.
 - Stat gains under `progress_log_info` (`event_gain_info`,
   `succession_gain_info`, `support_card_gain_info_array[].gain_info`) come as
   `{ "sign": 0, "value": 22 }` pairs. Every sample seen so far has `sign: 0`;
-  `1` is read by the viewer as a loss, which has not been observed. Whether
-  this pair is the wire shape or a client-side struct is unverified.
+  `1` is assumed to mean a loss, which has not been observed. Whether this pair
+  is the wire shape or a client-side struct is unverified.
 - Primitive arrays such as `chara_info.route_race_id_array` are plain
   `[267, 268, ...]`. Files from plugin 0.3 and 0.4 have `{"m_value": 267}`
   elements there instead; that was the walker reading `System.Int32` as a
@@ -132,9 +133,8 @@ explanation lives in one place at the top.
 
 Plugin 0.3 and 0.4 wrote the bare payload with `honse_source` and
 `honse_tracker_version` inside it, and the capture time only in the file name.
-The viewer still opens those: it lifts them into this envelope on read, taking
-`captured_at` from the name. A pre-format file that has been renamed cannot be
-lifted and is skipped with a note.
+The envelope keys are absent there, so `captured_at` is only what the name says;
+a pre-format file that has been renamed cannot be dated.
 
 ## File names
 

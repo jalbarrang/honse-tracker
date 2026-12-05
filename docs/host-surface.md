@@ -62,7 +62,7 @@ API. The partition is a rule with a test behind it:
 | Layer | Owns |
 | --- | --- |
 | edge-sdk | one-to-one wrappers over host entry points: IL2CPP lookup, hooking, paths, notifications, menu registration, symbol resolution |
-| honse-services | higher-level host services: overlay, hotkeys, input swallowing, event dispatch, scene views, hosted-data sync, shell integration |
+| honse-services | higher-level host services: overlay, hotkeys, input swallowing, event dispatch, scene views, shell integration |
 | plugin | one-off helpers that stay in the plugin |
 
 Every method of the original surface belongs to exactly one of those, and the

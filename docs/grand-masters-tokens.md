@@ -84,3 +84,21 @@ out the difference, so tracking keeps the previous packet per career and diffs.
 and the master-data joins; `grand-masters.md` shares those facts. What this crate
 owns is everything after the diff: what a new bottom slot, a new active-effect
 row or a new race-history row *mean*.
+
+The career's work object stores the scenario in private backing fields and
+publishes them as properties with the same names minus the underscore
+(`_spiritInfoArray` behind `SpiritInfoArray`, and the same for the goddess, the
+active-effect and the race-history arrays). A field lookup by the property name
+finds nothing — the surrounding object resolves, the four arrays come back empty,
+and the tracker reports a run in which nothing ever happened. That is what four
+turns of a real run showed before the names were corrected; the object being
+non-null makes the failure look like an empty scenario rather than a miss.
+
+`spirit_num` is **one-based**, while the game's own define counts zero-based:
+eight bottom slots, four layer-2 nodes starting at 8, two layer-3 nodes from 12,
+the top node at 14 and the absorb at 15. On the wire the bottom row is therefore
+1 to 8 and the absorb is 16. The evidence is a captured run's own packets: at
+turn 7 the tree held 1–5, 9, 10 and 13; turn 8 added 6 and 11; turn 10 added 8,
+12, 14 and 15, which is exactly the shape eight fragments plus four plus two
+plus one produces. Read against the zero-based constants, slot 8 is lost and
+every node above the bottom row is misnumbered.

@@ -2,7 +2,6 @@ pub mod config;
 pub mod event;
 pub mod events;
 pub mod frame;
-pub mod hosted_data;
 pub mod hotkeys;
 pub mod init;
 #[cfg(windows)]
@@ -18,11 +17,10 @@ pub mod view_hook;
 
 pub use egui;
 
-pub use config::{HostedDataUrls, PluginConfig};
+pub use config::PluginConfig;
 pub use event::{EventFn, ViewChangeEvent, FRAME, SHUTDOWN, VIEW_CHANGE};
 pub use events::{dispatch, dispatch_shutdown, dispatch_view_change, off, on};
 pub use frame::{install_frame_source, register_frame_job, FrameJob};
-pub use hosted_data::{host_data_path, sync_all};
 pub use hotkeys::{register_hotkey, Chord, MOD_ALT, MOD_CTRL, MOD_OVERLAY, MOD_SHIFT};
 pub use init::{init, is_game_ready, register_on_game_ready, GameReadyCallback, InitOptions};
 pub use scene_views::view_name;
@@ -32,10 +30,6 @@ pub use view_hook::{
 
 pub fn unregister(handle: u64) -> bool {
     hotkeys::unregister(handle)
-}
-
-pub fn sync_all_from_config(urls: &HostedDataUrls, notify: bool) {
-    sync_all(urls.tracker_data_url.clone(), notify);
 }
 
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use gm_tokens::advisories::{self, Advisory};
@@ -9,10 +10,13 @@ use gm_tokens::mapper::{
     events_between, ActiveSpiritEffect, MasterData, VenusCharaInfo, VenusDataSet, VenusRaceHistory,
 };
 use gm_tokens::state::{replay_seeded, RunSnapshot};
-use gm_tokens::tree::{SpiritSlot, TreeSnapshot, SPIRIT_FRAGMENT_MAX, VENUS_CHARA_RED, VENUS_CHARA_YELLOW};
+use gm_tokens::tree::{
+    goddess_color, SlotKind, SpiritSlot, TreeSnapshot, SLOT_TOTAL, VENUS_CHARA_RED, VENUS_CHARA_YELLOW,
+    VENUS_SPIRIT_INDEX,
+};
 
 use super::super::il2cpp::{
-    call_obj, call_obj_with_i32, read_i32_field_any, read_list_items, read_obj_array, read_ref_field,
+    call_obj, call_obj_with_i32, read_i32_field_any, read_list_elements, read_obj_array, read_ref_field,
     resolve_obj_method,
 };
 use super::super::master_string::master_data_manager;
@@ -29,6 +33,8 @@ pub struct GmState {
     pub run: RunSnapshot,
     pub advisories: Vec<Advisory>,
     pub observed: TreeSnapshot,
+    pub tree: [Option<SlotKind>; SLOT_TOTAL],
+    pub levels: Option<[u8; GoddessColor::COUNT]>,
     pub unresolved_slots: usize,
 }
 
@@ -46,6 +52,14 @@ impl GmState {
     #[must_use]
     pub fn phase(&self) -> CareerPhase {
         self.run.phase
+    }
+
+    #[must_use]
+    pub fn level(&self, color: GoddessColor) -> u8 {
+        self.levels.map_or_else(
+            || self.run.goddess_levels[color.index()],
+            |levels| levels[color.index()],
+        )
     }
 }
 
@@ -81,7 +95,7 @@ impl Tracker {
     }
 
     fn join(&mut self, slot: &SpiritSlot) {
-        if slot.spirit_num >= SPIRIT_FRAGMENT_MAX {
+        if slot.spirit_num >= VENUS_SPIRIT_INDEX {
             return;
         }
 
@@ -115,8 +129,79 @@ impl Tracker {
 
 static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(|| Mutex::new(Tracker::new()));
 
+static LIVE: Mutex<Option<LiveVenus>> = Mutex::new(None);
+static LIVE_VENUS: AtomicUsize = AtomicUsize::new(0);
+static LIVE_POINTERS: Mutex<[usize; 4]> = Mutex::new([0; 4]);
+static LIVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone)]
+pub struct LiveVenus {
+    pub tree: [Option<SlotKind>; SLOT_TOTAL],
+    pub levels: Option<[u8; GoddessColor::COUNT]>,
+    pub filled: usize,
+    pub seq: u64,
+}
+
+#[must_use]
+pub fn live() -> Option<LiveVenus> {
+    LIVE.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+pub fn poll_live() {
+    let venus = {
+        let cached = LIVE_VENUS.load(Ordering::Acquire) as *mut c_void;
+        if cached.is_null() {
+            let Some(chara) = crate::chain::get_chara_ptr() else {
+                return;
+            };
+            let resolved = unsafe { read_ref_field(chara, &["ScenarioVenus", "WorkScenarioVenus"]) };
+            if resolved.is_null() {
+                return;
+            }
+            LIVE_VENUS.store(resolved as usize, Ordering::Release);
+            resolved
+        } else {
+            cached
+        }
+    };
+
+    let pointers = [
+        unsafe { read_ref_field(venus, &["_spiritInfoArray"]) } as usize,
+        unsafe { read_ref_field(venus, &["_venusCharaInfoArray"]) } as usize,
+        unsafe { read_ref_field(venus, &["_venusSpiritActiveEffectInfoArray"]) } as usize,
+        unsafe { read_ref_field(venus, &["_venusRaceHistoryArray"]) } as usize,
+    ];
+    {
+        let mut last = LIVE_POINTERS.lock().unwrap_or_else(PoisonError::into_inner);
+        if *last == pointers {
+            return;
+        }
+        *last = pointers;
+    }
+
+    let packet = unsafe { read_packet(venus) };
+    let mut tracker = TRACKER.lock().unwrap_or_else(PoisonError::into_inner);
+    for slot in &packet.spirit_info_array {
+        tracker.join(slot);
+    }
+    let observed = TreeSnapshot::from_packet(&packet.spirit_info_array);
+    let tree = observed.resolved(&tracker.masters);
+    drop(tracker);
+
+    let live = LiveVenus {
+        tree,
+        levels: goddess_levels(&packet.venus_chara_info_array),
+        filled: observed.next_slot_index(),
+        seq: LIVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1,
+    };
+    *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = Some(live);
+}
+
 pub fn reset() {
     *TRACKER.lock().unwrap_or_else(PoisonError::into_inner) = Tracker::new();
+    *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    *LIVE_POINTERS.lock().unwrap_or_else(PoisonError::into_inner) = [0; 4];
+    LIVE_VENUS.store(0, Ordering::Release);
 }
 
 pub(super) fn observe(chara: *mut c_void, turn: i32) -> Option<GmState> {
@@ -138,11 +223,15 @@ pub(super) fn observe(chara: *mut c_void, turn: i32) -> Option<GmState> {
     let run = replay_seeded(&tracker.events, REPLAY_SEED);
     let advisories = advisories::evaluate(&run);
     let observed = TreeSnapshot::from_packet(&packet.spirit_info_array);
+    let tree = observed.resolved(&tracker.masters);
+    let levels = goddess_levels(&packet.venus_chara_info_array);
 
     Some(GmState {
         run,
         advisories,
         observed,
+        tree,
+        levels,
         unresolved_slots: tracker.unresolved,
     })
 }
@@ -174,6 +263,20 @@ fn fold(tracker: &mut Tracker, packet: &VenusDataSet, turn: u32) {
     let diff = events_between(&prev, packet, &tracker.masters, turn, source);
     tracker.events.extend(diff.events);
     tracker.unresolved += diff.unresolved_slots;
+}
+
+fn goddess_levels(rows: &[VenusCharaInfo]) -> Option<[u8; GoddessColor::COUNT]> {
+    if rows.is_empty() {
+        return None;
+    }
+    let mut levels = [0u8; GoddessColor::COUNT];
+    for row in rows {
+        let Some(color) = goddess_color(row.chara_id) else {
+            continue;
+        };
+        levels[color.index()] = u8::try_from(row.venus_level).unwrap_or(0).min(5);
+    }
+    Some(levels)
 }
 
 const fn phase_for_turn(turn: u32) -> CareerPhase {
@@ -212,16 +315,20 @@ fn slot_index(raw: i32) -> u8 {
     u8::try_from(raw).unwrap_or(u8::MAX)
 }
 
+fn slot_number(raw: i32) -> u8 {
+    slot_index(raw - 1)
+}
+
 fn id(raw: i32) -> u32 {
     u32::try_from(raw).unwrap_or(0)
 }
 
 unsafe fn read_spirit_slots(venus: *mut c_void) -> Vec<SpiritSlot> {
-    unsafe { rows(venus, "SpiritInfoArray") }
+    unsafe { rows(venus, "spiritInfoArray") }
         .into_iter()
         .map(|row| unsafe {
             SpiritSlot {
-                spirit_num: slot_index(read_i32_field_any(row, &["spirit_num"])),
+                spirit_num: slot_number(read_i32_field_any(row, &["spirit_num"])),
                 spirit_id: id(read_i32_field_any(row, &["spirit_id"])),
                 effect_group_id: id(read_i32_field_any(row, &["effect_group_id"])),
             }
@@ -230,7 +337,7 @@ unsafe fn read_spirit_slots(venus: *mut c_void) -> Vec<SpiritSlot> {
 }
 
 unsafe fn read_active_effects(venus: *mut c_void) -> Vec<ActiveSpiritEffect> {
-    unsafe { rows(venus, "VenusSpiritActiveEffectInfoArray") }
+    unsafe { rows(venus, "venusSpiritActiveEffectInfoArray") }
         .into_iter()
         .map(|row| unsafe {
             ActiveSpiritEffect {
@@ -244,7 +351,7 @@ unsafe fn read_active_effects(venus: *mut c_void) -> Vec<ActiveSpiritEffect> {
 }
 
 unsafe fn read_goddesses(venus: *mut c_void) -> Vec<VenusCharaInfo> {
-    unsafe { rows(venus, "VenusCharaInfoArray") }
+    unsafe { rows(venus, "venusCharaInfoArray") }
         .into_iter()
         .map(|row| unsafe {
             VenusCharaInfo {
@@ -256,7 +363,7 @@ unsafe fn read_goddesses(venus: *mut c_void) -> Vec<VenusCharaInfo> {
 }
 
 unsafe fn read_races(venus: *mut c_void) -> Vec<VenusRaceHistory> {
-    unsafe { rows(venus, "VenusRaceHistryArray") }
+    unsafe { rows(venus, "venusRaceHistoryArray") }
         .into_iter()
         .map(|row| unsafe {
             VenusRaceHistory {
@@ -299,7 +406,7 @@ unsafe fn effect_attribute(effect_group_id: u32) -> Lookup<TrainingType> {
         return Lookup::Missing;
     };
     let list = unsafe { call_obj_with_i32(table, get_list, group) };
-    let rows = unsafe { read_list_items(list, &["items", "_items"]) };
+    let rows = unsafe { read_list_elements(list) };
     if rows.is_empty() {
         return Lookup::NotReady;
     }
@@ -360,6 +467,69 @@ mod tests {
             spirit_id,
             effect_group_id,
         }
+    }
+
+    #[test]
+    fn the_installed_goddess_levels_are_read_not_counted() {
+        let rows = [
+            VenusCharaInfo {
+                chara_id: VENUS_CHARA_RED,
+                venus_level: 0,
+            },
+            VenusCharaInfo {
+                chara_id: VENUS_CHARA_BLUE,
+                venus_level: 1,
+            },
+            VenusCharaInfo {
+                chara_id: VENUS_CHARA_YELLOW,
+                venus_level: 9,
+            },
+        ];
+        let levels = goddess_levels(&rows).expect("three rows");
+        assert_eq!(levels[GoddessColor::Red.index()], 0);
+        assert_eq!(levels[GoddessColor::Blue.index()], 1);
+        assert_eq!(levels[GoddessColor::Yellow.index()], 5, "the level is capped");
+        assert_eq!(goddess_levels(&[]), None);
+    }
+
+    #[test]
+    fn the_packet_numbers_slots_from_one() {
+        assert_eq!(slot_number(1), 0, "the first bottom slot");
+        assert_eq!(slot_number(8), 7, "the eighth bottom slot");
+        assert_eq!(slot_number(9), 8, "the first layer-2 node");
+        assert_eq!(slot_number(15), 14, "the top node");
+        assert_eq!(slot_number(16), 15, "the absorb slot");
+        assert_eq!(slot_number(0), u8::MAX, "a zero is not a slot");
+    }
+
+    #[test]
+    fn a_captured_run_counts_every_bottom_fragment() {
+        let at_turn = |nums: &[i32]| VenusDataSet {
+            spirit_info_array: nums.iter().map(|&num| slot(slot_number(num), 501, 10)).collect(),
+            ..VenusDataSet::default()
+        };
+
+        let mut tracker = joined();
+        fold(&mut tracker, &at_turn(&[]), 1);
+        fold(&mut tracker, &at_turn(&[1, 2, 3, 4, 5, 9, 10, 13]), 7);
+        fold(&mut tracker, &at_turn(&[1, 2, 3, 4, 5, 6, 9, 10, 11, 13]), 8);
+        fold(&mut tracker, &at_turn(&[1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13]), 9);
+        fold(
+            &mut tracker,
+            &at_turn(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+            10,
+        );
+
+        let run = replay_seeded(&tracker.events, REPLAY_SEED);
+        assert_eq!(
+            run.pending_slots.len(),
+            8,
+            "the two halves and the top are not fragments"
+        );
+        assert!(tracker
+            .events
+            .iter()
+            .all(|event| matches!(event, RunEvent::FragmentGained { .. } | RunEvent::PhaseStarted { .. })));
     }
 
     #[test]

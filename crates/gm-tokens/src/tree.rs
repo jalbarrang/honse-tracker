@@ -1,4 +1,5 @@
 use crate::domain::{FragmentToken, GoddessColor, TrainingType};
+use crate::mapper::MasterData;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -6,8 +7,8 @@ use std::cmp::Ordering;
 pub const SPIRIT_FRAGMENT_MAX: u8 = 8;
 pub const SPIRIT_LEVEL2_INDEX_MAX: u8 = 12;
 pub const SPIRIT_LEVEL3_INDEX_MAX: u8 = 14;
-pub const VENUS_SPIRIT_INDEX: u8 = 15;
-pub const SLOT_TOTAL: usize = 16;
+pub const VENUS_SPIRIT_INDEX: u8 = 14;
+pub const SLOT_TOTAL: usize = 15;
 
 pub const VENUS_CHARA_RED: u32 = 9040;
 pub const VENUS_CHARA_BLUE: u32 = 9041;
@@ -29,6 +30,12 @@ pub struct SpiritSlot {
     pub effect_group_id: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SlotKind {
+    pub color: GoddessColor,
+    pub training: Option<TrainingType>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct TreeSnapshot {
     slots: [Option<SpiritSlot>; SLOT_TOTAL],
@@ -47,6 +54,17 @@ impl TreeSnapshot {
 
     pub fn slot(&self, spirit_num: u8) -> Option<SpiritSlot> {
         self.slots.get(spirit_num as usize).copied().flatten()
+    }
+
+    #[must_use]
+    pub fn resolved(&self, masters: &MasterData) -> [Option<SlotKind>; SLOT_TOTAL] {
+        std::array::from_fn(|index| {
+            let slot = self.slots.get(index).copied().flatten()?;
+            if index == VENUS_SPIRIT_INDEX as usize {
+                return goddess_color(slot.spirit_id).map(|color| SlotKind { color, training: None });
+            }
+            masters.resolve_display(&slot)
+        })
     }
 
     pub fn fragment_slots(&self) -> Vec<SpiritSlot> {
@@ -89,6 +107,20 @@ pub struct PredictedTree {
 impl PredictedTree {
     pub fn is_complete(&self) -> bool {
         self.goddess.is_some()
+    }
+
+    #[must_use]
+    pub fn slot(&self, index: usize) -> Option<SlotKind> {
+        let node = match index {
+            8..=11 => self.layer2[index - 8].as_ref(),
+            12..=13 => self.layer3[index - 12].as_ref(),
+            index if index == VENUS_SPIRIT_INDEX as usize => self.goddess.as_ref(),
+            _ => None,
+        }?;
+        Some(SlotKind {
+            color: node.color,
+            training: Some(node.training),
+        })
     }
 
     pub fn burst_color(&self) -> Option<GoddessColor> {
@@ -287,7 +319,7 @@ mod tests {
                 effect_group_id: 11,
             },
             SpiritSlot {
-                spirit_num: 15,
+                spirit_num: VENUS_SPIRIT_INDEX,
                 spirit_id: VENUS_CHARA_YELLOW,
                 effect_group_id: 12,
             },
@@ -298,6 +330,146 @@ mod tests {
         assert_eq!(tree.slot(8).unwrap().spirit_id, 502);
         assert!(tree.is_ready_to_absorb());
         assert_eq!(tree.burst_color(), Some(GoddessColor::Yellow));
+    }
+
+    #[test]
+    fn a_full_pyramid_reads_as_a_captured_run_laid_it_out() {
+        let slots: Vec<SpiritSlot> = (0..VENUS_SPIRIT_INDEX)
+            .map(|num| SpiritSlot {
+                spirit_num: num,
+                spirit_id: 501,
+                effect_group_id: 10,
+            })
+            .collect();
+        let tree = TreeSnapshot::from_packet(&slots);
+        assert_eq!(tree.fragment_slots().len(), 8, "the bottom row alone is fragments");
+        assert_eq!(tree.next_slot_index(), 8);
+        assert!(tree.slot(8).is_some(), "layer 2 starts at 8");
+        assert!(tree.slot(13).is_some(), "the last merge node is 13");
+        assert!(!tree.is_ready_to_absorb(), "no goddess has appeared yet");
+        assert_eq!(tree.burst_color(), None);
+
+        let mut with_goddess = slots;
+        with_goddess.push(SpiritSlot {
+            spirit_num: VENUS_SPIRIT_INDEX,
+            spirit_id: VENUS_CHARA_BLUE,
+            effect_group_id: 0,
+        });
+        let ready = TreeSnapshot::from_packet(&with_goddess);
+        assert!(ready.is_ready_to_absorb());
+        assert_eq!(ready.burst_color(), Some(GoddessColor::Blue));
+    }
+
+    #[test]
+    fn the_eighth_bottom_fragment_is_a_fragment() {
+        let slots: Vec<SpiritSlot> = (0..8)
+            .map(|num| SpiritSlot {
+                spirit_num: num,
+                spirit_id: 501,
+                effect_group_id: 10,
+            })
+            .collect();
+        let tree = TreeSnapshot::from_packet(&slots);
+        assert_eq!(tree.fragment_slots().len(), 8);
+        assert_eq!(tree.next_slot_index(), 8);
+        assert!(tree.slot(7).is_some());
+    }
+
+    #[test]
+    fn observed_slots_resolve_to_colour_and_training() {
+        let masters = MasterData {
+            spirit_color: std::collections::HashMap::from([(501, VENUS_CHARA_RED)]),
+            effect_attribute: std::collections::HashMap::from([(10, TrainingType::Speed)]),
+        };
+        let packet = [
+            SpiritSlot {
+                spirit_num: 0,
+                spirit_id: 501,
+                effect_group_id: 10,
+            },
+            SpiritSlot {
+                spirit_num: VENUS_SPIRIT_INDEX,
+                spirit_id: VENUS_CHARA_YELLOW,
+                effect_group_id: 0,
+            },
+        ];
+        let resolved = TreeSnapshot::from_packet(&packet).resolved(&masters);
+        assert_eq!(
+            resolved[0],
+            Some(SlotKind {
+                color: GoddessColor::Red,
+                training: Some(TrainingType::Speed),
+            })
+        );
+        assert_eq!(
+            resolved[VENUS_SPIRIT_INDEX as usize],
+            Some(SlotKind {
+                color: GoddessColor::Yellow,
+                training: None,
+            }),
+            "the goddess slot carries a goddess, not a fragment"
+        );
+        assert_eq!(resolved[7], None);
+    }
+
+    #[test]
+    fn a_fragment_keeps_its_colour_without_a_training_tag() {
+        let masters = MasterData {
+            spirit_color: std::collections::HashMap::from([(501, VENUS_CHARA_RED)]),
+            effect_attribute: std::collections::HashMap::new(),
+        };
+        let packet = [SpiritSlot {
+            spirit_num: 2,
+            spirit_id: 501,
+            effect_group_id: 10,
+        }];
+        let resolved = TreeSnapshot::from_packet(&packet).resolved(&masters);
+        assert_eq!(
+            resolved[2],
+            Some(SlotKind {
+                color: GoddessColor::Red,
+                training: None,
+            }),
+            "the colour is the game's own fact; the tag is not"
+        );
+    }
+
+    #[test]
+    fn a_slot_no_master_row_explains_stays_empty() {
+        let packet = [SpiritSlot {
+            spirit_num: 3,
+            spirit_id: 999_999,
+            effect_group_id: 10,
+        }];
+        let resolved = TreeSnapshot::from_packet(&packet).resolved(&MasterData::default());
+        assert_eq!(resolved[3], None);
+    }
+
+    #[test]
+    fn predictions_land_on_the_rows_they_belong_to() {
+        let node = |color: GoddessColor| TreeNode {
+            color,
+            training: TrainingType::Power,
+            stat_bonus: 2,
+            backing: Vec::new(),
+        };
+        let predicted = PredictedTree {
+            layer2: [Some(node(GoddessColor::Blue)), None, None, None],
+            layer3: [None, Some(node(GoddessColor::Red))],
+            top: Some(node(GoddessColor::Yellow)),
+            goddess: Some(node(GoddessColor::Blue)),
+        };
+        assert_eq!(predicted.slot(8).map(|slot| slot.color), Some(GoddessColor::Blue));
+        assert_eq!(predicted.slot(9), None);
+        assert_eq!(predicted.slot(13).map(|slot| slot.color), Some(GoddessColor::Red));
+        assert_eq!(
+            predicted.slot(VENUS_SPIRIT_INDEX as usize).map(|slot| slot.color),
+            Some(GoddessColor::Blue),
+            "the goddess slot predicts the burst colour, not the top node's"
+        );
+        for index in 0..8 {
+            assert_eq!(predicted.slot(index), None, "slot {index} is observed, never predicted");
+        }
     }
 
     #[test]

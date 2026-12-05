@@ -1,8 +1,8 @@
 # Career presentation
 
 Turning numbers into the labels and badges the game shows. The tables live in a
-crate shared by the in-game overlay and the career viewer, so the two cannot
-disagree about what a number looks like.
+crate of their own, so they are tested without the game and every reader renders
+a number the same way.
 
 ## Turns to dates
 
@@ -16,8 +16,7 @@ and the Trackblazer scenario overrides part of that tail.
 
 A stat value maps to a `statusrank` badge index in `0..=97`: G is 0, C is 8, SS
 is 16, and past 1200 the index climbs ten per hundred points. The **index** is
-the shared fact; each reader names its own sprite file from it, because the
-overlay's icons are PNGs and the viewer's are webp under a different folder.
+the shared fact; a reader names its own sprite file from it.
 
 ## Evaluation to rank label
 
@@ -44,8 +43,8 @@ logged once so it can be added.
 A trained outfit is identified by a card id, and a character id is the leading
 four digits of it (card 101601 is character 1016). That derivation is the
 catalogue-free half of a portrait lookup: the plugin asks its outfit catalogue
-first, and the career viewer — which has no catalogue — has only the derivation,
-which is right for every card observed so far.
+first and falls back to the derivation, which is right for every card observed so
+far.
 
 ## Where exports live
 
@@ -57,6 +56,6 @@ I/O of its own:
 <home>\Documents\SavedIdleCareers\        (before the move)
 ```
 
-The plugin no longer writes these files; the career viewer reads the ones earlier
-builds left behind, from both locations. Nothing moves or deletes what is in the
-old folder: deleting someone's exports to tidy a rename would be a poor trade.
+The plugin no longer writes these files and nothing reads them. Nothing moves or
+deletes either folder: deleting someone's exports to tidy a rename would be a poor
+trade.

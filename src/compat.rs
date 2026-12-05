@@ -182,11 +182,6 @@ impl Sdk {
     }
 
     #[must_use]
-    pub fn host_data_path(&self, rel: &str) -> Option<std::path::PathBuf> {
-        EdgeSdk::get().data_path(rel)
-    }
-
-    #[must_use]
     pub fn view_name(&self, view_id: i32) -> Option<&'static str> {
         honse_services::view_name(view_id)
     }

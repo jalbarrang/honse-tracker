@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use honse_memory::{AcquiredSkillInfo, Aptitudes};
 
-use crate::eval_data::{self, SkillGrade};
+use crate::master_data::{self, SkillGrade};
 
 fn role_grade(apt: &Aptitudes, key: &str) -> Option<i32> {
     Some(match key {
@@ -152,13 +152,13 @@ pub(crate) fn compute_with(
         let Some(g) = table.get(&sk.master_id) else {
             continue;
         };
-        if g.is_unique() {
+        if g.unique {
             let mult = if star >= 3 { 170 } else { 120 };
             unique = sk.level * mult;
             continue;
         }
-        let factor = g.r.as_deref().map_or(1.0, |role| role_multiplier(apt, role));
-        skill_sum += (g.g as f32 * factor).round() as i32;
+        let factor = g.role.as_deref().map_or(1.0, |role| role_multiplier(apt, role));
+        skill_sum += (g.grade as f32 * factor).round() as i32;
     }
 
     Breakdown {
@@ -170,7 +170,10 @@ pub(crate) fn compute_with(
 }
 
 pub fn compute(stats: [i32; 5], apt: &Aptitudes, star: i32, skills: &[AcquiredSkillInfo]) -> Option<i32> {
-    let table = eval_data::table()?;
+    let table = master_data::skill_grades();
+    if table.is_empty() {
+        return None;
+    }
     let b = compute_with(table, stats, apt, star, skills);
 
     static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -258,18 +261,52 @@ mod tests {
         evaluation_score: i32,
     }
 
+    #[derive(serde::Deserialize)]
+    struct FixtureGrade {
+        g: i32,
+        #[serde(default)]
+        r: Option<String>,
+        #[serde(default)]
+        u: Option<u8>,
+    }
+
+    fn asset_table() -> HashMap<i32, SkillGrade> {
+        let path = format!("{}/assets/skill_grades.json", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).expect("skill_grades.json resource present");
+        let raw: HashMap<String, FixtureGrade> = serde_json::from_slice(&bytes).expect("resource parses");
+        raw.into_iter()
+            .filter_map(|(k, v)| {
+                k.parse::<i32>().ok().map(|id| {
+                    (
+                        id,
+                        SkillGrade {
+                            grade: v.g,
+                            role: v.r,
+                            unique: v.u == Some(1),
+                        },
+                    )
+                })
+            })
+            .collect()
+    }
+
     #[test]
     fn validated_runners_match_exactly() {
-        let manifest = env!("CARGO_MANIFEST_DIR");
-        let resource =
-            std::fs::read(format!("{manifest}/assets/skill_grades.json")).expect("skill_grades.json resource present");
-        let raw: HashMap<String, SkillGrade> = serde_json::from_slice(&resource).expect("resource parses");
-        let table: HashMap<i32, SkillGrade> = raw
-            .into_iter()
-            .filter_map(|(k, v)| k.parse::<i32>().ok().map(|id| (id, v)))
-            .collect();
+        let checked = check_fixtures(&asset_table());
+        assert!(checked >= 2, "expected >=2 veteran fixtures, checked {checked}");
+    }
 
-        let vets_dir = format!("{manifest}/veterans");
+    #[test]
+    fn validated_runners_match_exactly_from_the_installed_master() {
+        if !master_data::is_available() {
+            return;
+        }
+        let checked = check_fixtures(master_data::skill_grades());
+        assert!(checked >= 2, "expected >=2 veteran fixtures, checked {checked}");
+    }
+
+    fn check_fixtures(table: &HashMap<i32, SkillGrade>) -> usize {
+        let vets_dir = format!("{}/veterans", env!("CARGO_MANIFEST_DIR"));
         let entries = std::fs::read_dir(&vets_dir).expect("veterans/ dir present");
         let mut checked = 0;
         for entry in entries {
@@ -297,7 +334,7 @@ mod tests {
                 .iter()
                 .filter_map(|s| s.parse::<i32>().ok())
                 .map(|id| {
-                    let level = if table.get(&id).is_some_and(|g| g.is_unique()) {
+                    let level = if table.get(&id).is_some_and(|g| g.unique) {
                         v.unique_level
                     } else {
                         0
@@ -311,7 +348,7 @@ mod tests {
                 .collect();
 
             let b = compute_with(
-                &table,
+                table,
                 [v.speed, v.stamina, v.power, v.guts, v.wisdom],
                 &apt,
                 v.star,
@@ -330,7 +367,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(checked >= 2, "expected >=2 veteran fixtures, checked {checked}");
+        checked
     }
 
     #[test]

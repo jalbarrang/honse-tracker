@@ -34,7 +34,6 @@ a file written before that section existed, still loads.
 | Section | Holds |
 | --- | --- |
 | settings | the things a menu item toggles |
-| data | hosted-data URL overrides |
 | layout | where each panel sits, keyed by panel id |
 | song_plan | which songs are planned, and which were marked bought by hand |
 
@@ -79,7 +78,7 @@ avoid.
 A config that still carries a retired section must still load, or an upgrade
 fails at startup. Retired sections are accepted and dropped on the next save.
 
-The hosted-data section once carried a URL override for the GameTora catalogue
-that the static game data used to come from, and a second one for an icon-sprite
-set that no panel reads any more. A file that still has either loads, and the
-field disappears the next time the file is written.
+A `hosted_data` section used to point at the URLs the plugin downloaded static
+data from. Nothing downloads any more — the tables come from the client's own
+`master.mdb` — so the module that read it is gone. A file that still carries the
+section loads, and it disappears the next time the file is written.

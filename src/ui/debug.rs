@@ -71,6 +71,8 @@ fn body(ui: &mut egui::Ui) {
     }
 
     idle_training_row(ui);
+    venus_row(ui);
+    venus_row_tree(ui);
 
     let hooked = honse_services::input_block::is_installed();
     row(
@@ -79,6 +81,58 @@ fn body(ui: &mut egui::Ui) {
         if hooked { "consumed" } else { "LEAKING to game" },
         if hooked { theme::TEXT_SECONDARY } else { theme::NEGATIVE },
     );
+}
+
+fn venus_row(ui: &mut egui::Ui) {
+    let art = honse_memory::venus_art::report();
+    let (text, colour) = if !art.installed {
+        ("hook not installed".to_string(), theme::TEXT_UNKNOWN)
+    } else if art.sprites == 0 {
+        (format!("{} hook calls, no sprite yet", art.calls), theme::TEXT_UNKNOWN)
+    } else if art.placements == 0 {
+        (
+            format!(
+                "{} sprites \u{b7} {} unreadable \u{b7} {} unplaced",
+                art.sprites, art.unreadable, art.unplaced
+            ),
+            theme::CAUTION,
+        )
+    } else {
+        (
+            format!(
+                "{} sprites \u{b7} {} atlas \u{b7} {} placed",
+                art.sprites, art.atlases, art.placements
+            ),
+            theme::TEXT_SECONDARY,
+        )
+    };
+    row(ui, "venus art", &text, colour);
+}
+
+fn venus_row_tree(ui: &mut egui::Ui) {
+    let counts = super::with_snapshot(|snapshot| match &snapshot.scenario_state {
+        Some(honse_memory::ScenarioState::GrandMasters(gm)) => {
+            let slots = gm.observed.fragment_slots().len();
+            let coloured = gm.tree.iter().flatten().count();
+            let tagged = gm.tree.iter().flatten().filter(|slot| slot.training.is_some()).count();
+            Some((slots, coloured, tagged))
+        }
+        _ => None,
+    });
+    match counts {
+        Some(Some((slots, coloured, tagged))) => row(
+            ui,
+            "venus",
+            &format!("{slots} slots \u{b7} {coloured} coloured \u{b7} {tagged} tagged"),
+            if coloured == slots {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::CAUTION
+            },
+        ),
+        Some(None) => row(ui, "venus", "not a Grand Masters run", theme::TEXT_UNKNOWN),
+        None => row(ui, "venus", "none cached", theme::TEXT_UNKNOWN),
+    }
 }
 
 fn idle_training_row(ui: &mut egui::Ui) {

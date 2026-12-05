@@ -1,6 +1,6 @@
 use crate::domain::{FragmentSource, GoddessColor, TrainingType};
 use crate::events::RunEvent;
-use crate::tree::{goddess_color, SpiritSlot, SPIRIT_FRAGMENT_MAX};
+use crate::tree::{goddess_color, SlotKind, SpiritSlot, SPIRIT_FRAGMENT_MAX};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -48,6 +48,14 @@ impl MasterData {
         let color = goddess_color(*self.spirit_color.get(&slot.spirit_id)?)?;
         let training = self.effect_attribute.get(&slot.effect_group_id).copied()?;
         Some((color, training))
+    }
+
+    pub fn resolve_display(&self, slot: &SpiritSlot) -> Option<SlotKind> {
+        let color = goddess_color(*self.spirit_color.get(&slot.spirit_id)?)?;
+        Some(SlotKind {
+            color,
+            training: self.effect_attribute.get(&slot.effect_group_id).copied(),
+        })
     }
 }
 

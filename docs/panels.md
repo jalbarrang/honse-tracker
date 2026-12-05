@@ -85,12 +85,32 @@ Left click plans a song, right click marks it bought, and clicks on the panel do
 not reach the game while it is open. This is the only panel that takes the mouse.
 
 **Grand Masters** (Grand Masters only) — insight levels per goddess with the burst
-counts behind them (a level is capped, so the count is the honest number), slots
-filled and what happens next, whether the game is offering a burst, facility points
+counts behind them (a level is capped, so the count is the honest number), the
+spirit tree as a pyramid, whether the game is offering a burst, facility points
 with the level they reach, and the guide's advisories with warnings keeping their
-colour. It prints the tree the game reports for anything already filled; the
-*forecast* of merged slots is used only for "what colour will this burst come out
-as".
+colour.
+
+The pyramid draws the game's own art where it can. The insight-tree screen hands
+each slot its sprite when the game builds that screen, and the plugin takes a copy
+of the slot's image when that happens: the atlas is read once, cached, and each
+tile draws its own rectangle out of it. Nothing is extracted, downloaded or
+redistributed — the pixels come from the copy the game already has in memory. A
+tile the plugin has no art for keeps its colour fill, and an atlas the engine
+reports as unreadable is skipped rather than guessed at, so the tree degrades to
+colours and never to a hole.
+
+The pyramid is drawn in the game's own shape: eight fragment slots on the bottom
+row, then four, two, and the goddess herself at the top — fifteen slots, matching
+the game's screen, where the top node is the Divine Wisdom that becomes learnable
+once it fills. Each parent sits in the gap between the two slots it merges, and a
+tile carries the goddess colour its fragment was earned for. A faintly filled tile
+is the crate's forecast of a merge the game has not filled in yet — the panel
+never draws a prediction as if it were observed. A slot whose colour cannot be
+resolved is left hollow rather than guessed.
+
+The top tile is the burst: hollow until the game puts a goddess there, then solid
+in her colour — the same moment the burst row changes from a prediction to
+`ready`.
 
 **Independent Training** — the only panel that ignores the career lifecycle, since
 it answers a wall-clock question that matters on the home screen, in another mode,

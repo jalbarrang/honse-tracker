@@ -31,8 +31,8 @@ is what the overlay pass is written against.
 
 The plugin is the workspace's default member, so a bare release build produces the
 DLL and nothing else — that is what the deploy script runs, and a deploy has no
-reason to compile the career viewer's web stack. CI passes `--workspace`
-everywhere, so nothing escapes the gate.
+reason to compile the checker binaries. CI passes `--workspace` everywhere, so
+nothing escapes the gate.
 
 Lint levels are workspace-wide: correctness denied, suspicious/style/complexity/
 perf warned, and CI turns warnings into errors. Two lints that assume comments are

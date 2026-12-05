@@ -10,7 +10,7 @@ mod trackblazer;
 pub use grand_live::reset_next_song_observer;
 pub use grand_live::{GrandLivePerformance, GrandLiveSquare, NextSongStatus, PerformanceTokens};
 pub use grand_masters::reset as reset_grand_masters;
-pub use grand_masters::GmState;
+pub use grand_masters::{live as venus_live, poll_live as poll_venus_live, GmState, LiveVenus};
 pub use items::Worth;
 pub use trackblazer::{TrackblazerOwnedItem, TrackblazerShop, TrackblazerShopItem};
 

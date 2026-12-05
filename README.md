@@ -116,7 +116,6 @@ Everything the plugin remembers lives in one file, `hachimi/honse-tracker.json`:
   "settings": {
     "skip_race_skill_cutins": false
   },
-  "hosted_data": {},
   "layout": {},
   "song_plan": {}
 }
@@ -137,39 +136,14 @@ The game has its own, gentler version of this in its options — **Cut-in Play
 Mode**, with a **Short** setting. Worth trying first; this is for when you want
 none at all.
 
-## Browsing saved careers
-
-The plugin no longer writes career files; the viewer opens the ones earlier
-builds left behind.
-
-`cargo run -p career-viewer` opens a small local site at http://127.0.0.1:4173
-that lists every saved career it finds and shows one in detail — stats with their
-rank badges, race history, support-card contributions, succession factors and
-conditions — using the game's own art.
-
-The art is linked straight from [hakuraku.moe](https://hakuraku.moe/), so the
-pages need an internet connection to show it; nothing is copied into this repo.
-Trainee, support-card and skill names come from the same site's `umdb.json`,
-downloaded once a day into `%LOCALAPPDATA%\honse-tracker\umdb.json` — delete
-that file to refresh it early. Offline, the pages still render, with raw ids and
-blank art. `HAKURAKU_URL` points both at a mirror; `CAREERS_DIR` and `PORT`
-override the rest.
-
-It shares the rank ladder, stat sprites, career calendar and condition names
-with the overlay (`crates/honse-career-meta`), so the two cannot disagree.
-
-Race `program_id`, `chara_grade` and succession factor ids stay as raw numbers:
-those come from tables (`single_mode_program` and friends) that nothing
-publishes offline yet.
-
 ## Files it writes
 
 - `hachimi/honse-tracker.json` — everything above, plus your panel positions and
   song plan. Deleting it is safe; you get the defaults back.
 
-Careers saved by 0.4.1 and earlier are in `Documents\SavedIdleCareers`. Nothing
-moves them and nothing deletes them; the career viewer reads both folders, so
-older runs stay in the list.
+Careers exported by 0.4.1 and earlier are in `Documents\SavedIdleCareers`, later
+exports in `Documents\honse-tracker\idle-careers`. The plugin no longer writes
+them and nothing reads them; nothing moves or deletes either folder.
 
 Upgrading from an older build, the first launch folds `honseTrackerConfig.json`,
 `overlayLayout.json` and `songPlan.json` into the single file and says so in the
@@ -188,9 +162,8 @@ The DLL lands at `target/release/honse_tracker.dll`. `scripts/deploy-windows.ps1
 copies it into the game folder for you, and refuses while the game is running
 rather than half-writing a locked file.
 
-That bare build produces only the plugin: the career viewer is outside the
-workspace's `default-members`, so a deploy never compiles a web stack. Build it
-on its own with `cargo build -p career-viewer`.
+That bare build produces only the plugin: the checker binaries are outside the
+workspace's `default-members`, so a deploy never compiles them.
 
 ```
 cargo test --workspace

@@ -186,6 +186,10 @@ pub unsafe fn read_list_field(obj: *mut c_void, field_name: &str) -> Option<(*mu
 
 pub(super) unsafe fn read_list_items(obj: *mut c_void, names: &[&str]) -> Vec<*mut c_void> {
     let list = unsafe { read_ref_field(obj, names) };
+    unsafe { read_list_elements(list) }
+}
+
+pub(super) unsafe fn read_list_elements(list: *mut c_void) -> Vec<*mut c_void> {
     if list.is_null() {
         return Vec::new();
     }

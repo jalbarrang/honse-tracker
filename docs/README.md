@@ -9,7 +9,7 @@ the fact it was pointing at, so they describe behaviour and evidence instead.
 | Page | About |
 | --- | --- |
 | [game-memory.md](game-memory.md) | how the game is read: IL2CPP layouts, the singleton chains, obscured values, thread and crash rules |
-| [master-data.md](master-data.md) | the client's `master.mdb`: support-card chains, hint groups, names, and why it is the source |
+| [master-data.md](master-data.md) | the client's `master.mdb`: support-card chains, hint groups, skill grades, names, and why it is the source |
 | [lifecycle-and-hooks.md](lifecycle-and-hooks.md) | the one safe state for reads, the hooks that drive it, capture scheduling and the diagnostics |
 | [panels.md](panels.md) | what each HUD panel shows, the three freshness faces, keys, layout |
 | [overlay-and-input.md](overlay-and-input.md) | the D3D11 pass, panel dragging, hotkeys, message swallowing, the theme |
@@ -18,9 +18,7 @@ the fact it was pointing at, so they describe behaviour and evidence instead.
 | [grand-masters-tokens.md](grand-masters-tokens.md) | the Venus token economy: fragments, the pyramid tree, goddesses, bursts |
 | [race-cutins.md](race-cutins.md) | skipping race skill cut-ins, and why it is off by default |
 | [configuration.md](configuration.md) | the single config document, migration, write policy |
-| [telemetry.md](telemetry.md) | the protobuf stream, its retry and durability model, hosted-data sync |
 | [career-presentation.md](career-presentation.md) | turns to dates, stat and rating badges, condition names, export paths |
-| [career-viewer.md](career-viewer.md) | the local browser for exported careers |
 | [host-surface.md](host-surface.md) | the plugin↔host ABI, its two lockstep hazards, events and paths |
 | [build-and-ci.md](build-and-ci.md) | toolchain and dependency pins, gates, release |
 | [comment-free-rust.md](comment-free-rust.md) | the no-comments rule and what replaces a comment |

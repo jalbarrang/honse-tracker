@@ -73,4 +73,9 @@ impl Sdk {
     pub fn get_singleton(&self, class: *mut Il2CppClass) -> Option<*mut Il2CppObject> {
         EdgeSdk::get().get_singleton(class.cast()).map(|p| p.cast())
     }
+
+    #[must_use]
+    pub fn object_new(&self, class: *mut Il2CppClass) -> Option<*mut Il2CppObject> {
+        EdgeSdk::get().object_new(class as *const _).map(|p| p.cast())
+    }
 }

@@ -131,6 +131,14 @@ impl Sdk {
     }
 
     #[must_use]
+    pub fn object_new(&self, class: *const Il2CppClass) -> Option<*mut Il2CppObject> {
+        let api = Api::get();
+        let f = api.il2cpp_object_new?;
+        let ptr = unsafe { f(class) };
+        (!ptr.is_null()).then_some(ptr)
+    }
+
+    #[must_use]
     pub fn class_get_methods(&self, klass: *mut Il2CppClass, iter: *mut *mut c_void) -> *const MethodInfo {
         let api = Api::get();
         let Some(f) = api.il2cpp_class_get_methods else {

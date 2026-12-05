@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use honse_services::{HostedDataUrls, PluginConfig};
+use honse_services::PluginConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::song_plan::SongPlanFile;
@@ -13,8 +13,6 @@ const LEGACY_SONG_PLAN: &str = "songPlan.json";
 
 #[derive(Debug, Default, Deserialize)]
 struct LegacySettings {
-    #[serde(default)]
-    hosted_data: HostedDataUrls,
     #[serde(flatten)]
     settings: Settings,
 }
@@ -23,8 +21,6 @@ struct LegacySettings {
 pub struct HonseTrackerFile {
     #[serde(default)]
     pub settings: Settings,
-    #[serde(default)]
-    pub hosted_data: HostedDataUrls,
     #[serde(default)]
     pub layout: LayoutSection,
     #[serde(default)]
@@ -111,7 +107,6 @@ fn migrate() -> Option<HonseTrackerFile> {
     }
 
     let legacy: LegacySettings = section(&base.join(LEGACY_SETTINGS), &mut found, LEGACY_SETTINGS);
-    merged.hosted_data = legacy.hosted_data;
     merged.settings = legacy.settings;
     merged.layout = section(&base.join(LEGACY_LAYOUT), &mut found, LEGACY_LAYOUT);
     merged.song_plan = section(&base.join(LEGACY_SONG_PLAN), &mut found, LEGACY_SONG_PLAN);
@@ -197,6 +192,18 @@ mod tests {
     fn the_oldest_settings_file_migrates() {
         let legacy: super::LegacySettings = serde_json::from_str("{}").expect("empty old file");
         assert!(!legacy.settings.skip_race_skill_cutins);
+    }
+
+    #[test]
+    fn a_retired_hosted_data_section_is_dropped_on_save() {
+        let file: HonseTrackerFile =
+            serde_json::from_str(r#"{"hosted_data":{"tracker_data_url":"https://example.test"},"settings":{}}"#)
+                .expect("a file carrying a retired section still loads");
+        let json = serde_json::to_string(&file).expect("serialise");
+        assert!(
+            !json.contains("hosted_data"),
+            "the retired section is not written back: {json}"
+        );
     }
 
     #[test]

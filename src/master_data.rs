@@ -14,6 +14,57 @@ struct Catalog {
     chara_names: HashMap<i64, String>,
     chains: HashMap<i64, Vec<i64>>,
     skills_by_group: HashMap<(i64, i64), Vec<i64>>,
+    grades: HashMap<i32, SkillGrade>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkillGrade {
+    pub grade: i32,
+    pub role: Option<String>,
+    pub unique: bool,
+}
+
+const ROLE_ORDER: [&str; 10] = [
+    "sprint", "mile", "medium", "long", "front", "pace", "late", "end", "turf", "dirt",
+];
+
+fn role_rank(role: &str) -> usize {
+    ROLE_ORDER.iter().position(|known| *known == role).unwrap_or(usize::MAX)
+}
+
+fn role_of_token(token: &str) -> Option<&'static str> {
+    let (key, value) = token.split_once("==")?;
+    match (key, value) {
+        ("distance_type", "1") => Some("sprint"),
+        ("distance_type", "2") => Some("mile"),
+        ("distance_type", "3") => Some("medium"),
+        ("distance_type", "4") => Some("long"),
+        ("running_style", "1") => Some("front"),
+        ("running_style", "2") => Some("pace"),
+        ("running_style", "3") => Some("late"),
+        ("running_style", "4") => Some("end"),
+        ("ground_type", "1") => Some("turf"),
+        ("ground_type", "2") => Some("dirt"),
+        _ => None,
+    }
+}
+
+fn role_from_conditions(first: &str, second: &str) -> Option<String> {
+    let mut roles: Vec<&'static str> = first
+        .split(['&', '|'])
+        .chain(second.split(['&', '|']))
+        .filter_map(role_of_token)
+        .collect();
+    roles.sort_unstable_by_key(|role| role_rank(role));
+    roles.dedup();
+    if roles.is_empty() {
+        return None;
+    }
+    Some(roles.join("/"))
+}
+
+fn is_unique_rarity(rarity: i64) -> bool {
+    (3..=5).contains(&rarity)
 }
 
 fn master_path_in(home: &Path) -> PathBuf {
@@ -105,12 +156,42 @@ fn read_skills(conn: &Connection) -> rusqlite::Result<HashMap<(i64, i64), Vec<i6
     Ok(by_group)
 }
 
+fn read_grades(conn: &Connection) -> rusqlite::Result<HashMap<i32, SkillGrade>> {
+    let mut stmt = conn.prepare("SELECT id, rarity, grade_value, condition_1, condition_2 FROM skill_data")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    let mut grades = HashMap::new();
+    for row in rows {
+        let (id, rarity, grade_value, condition_1, condition_2) = row?;
+        let Ok(id) = i32::try_from(id) else {
+            continue;
+        };
+        grades.insert(
+            id,
+            SkillGrade {
+                grade: i32::try_from(grade_value).unwrap_or(0),
+                role: role_from_conditions(&condition_1, &condition_2),
+                unique: is_unique_rarity(rarity),
+            },
+        );
+    }
+    Ok(grades)
+}
+
 fn read(conn: &Connection) -> rusqlite::Result<Catalog> {
     let (chara_by_card, friends_by_chara) = read_cards(conn)?;
     Ok(Catalog {
         chara_names: read_chara_names(conn)?,
         chains: read_chains(conn, &friends_by_chara)?,
         skills_by_group: read_skills(conn)?,
+        grades: read_grades(conn)?,
         chara_by_card,
     })
 }
@@ -145,10 +226,11 @@ fn catalog() -> &'static Catalog {
         let catalog = load(&path).unwrap_or_default();
         hlog_info!(
             target: "master_data",
-            "loaded {} support cards, {} chains, {} skill groups from {}",
+            "loaded {} support cards, {} chains, {} skill groups, {} skill grades from {}",
             catalog.chara_by_card.len(),
             catalog.chains.len(),
             catalog.skills_by_group.len(),
+            catalog.grades.len(),
             path.display()
         );
         catalog
@@ -158,6 +240,11 @@ fn catalog() -> &'static Catalog {
 #[must_use]
 pub fn is_available() -> bool {
     !catalog().chara_by_card.is_empty()
+}
+
+#[must_use]
+pub fn skill_grades() -> &'static HashMap<i32, SkillGrade> {
+    &catalog().grades
 }
 
 #[must_use]
@@ -294,5 +381,114 @@ mod tests {
         assert!(!catalog.skills_by_group.is_empty());
         assert!(!catalog.chains.is_empty());
         assert!(!catalog.chara_by_card.is_empty());
+        assert!(!catalog.grades.is_empty());
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Published {
+        g: i32,
+        #[serde(default)]
+        r: Option<String>,
+        #[serde(default)]
+        u: Option<u8>,
+    }
+
+    const ROLE_EXCEPTIONS: [i32; 11] = [
+        100_131, 200_421, 200_732, 201_021, 201_081, 201_131, 201_212, 201_291, 201_502, 202_091, 900_131,
+    ];
+
+    fn published_table() -> HashMap<i32, Published> {
+        let path = format!("{}/assets/skill_grades.json", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).expect("the published table is the oracle");
+        let raw: HashMap<String, Published> = serde_json::from_slice(&bytes).expect("the oracle parses");
+        raw.into_iter()
+            .filter_map(|(k, v)| k.parse::<i32>().ok().map(|id| (id, v)))
+            .collect()
+    }
+
+    #[test]
+    fn the_condition_carries_the_aptitude_role_the_table_publishes() {
+        assert_eq!(
+            role_from_conditions("running_style==3&phase_random==1", "").as_deref(),
+            Some("late")
+        );
+        assert_eq!(
+            role_from_conditions("distance_type==3&phase==1", "").as_deref(),
+            Some("medium")
+        );
+        assert_eq!(
+            role_from_conditions("ground_type==2&phase==2", "").as_deref(),
+            Some("dirt")
+        );
+        assert_eq!(role_from_conditions("track_id==10008", "").as_deref(), None);
+        assert_eq!(role_from_conditions("", "").as_deref(), None);
+    }
+
+    #[test]
+    fn a_second_condition_contributes_and_the_order_is_fixed() {
+        assert_eq!(
+            role_from_conditions("distance_type==4", "distance_type==3").as_deref(),
+            Some("medium/long")
+        );
+        assert_eq!(
+            role_from_conditions("running_style==1&distance_type==3", "").as_deref(),
+            Some("medium/front")
+        );
+        assert_eq!(
+            role_from_conditions("running_style_count_same_rate>=3", "").as_deref(),
+            None
+        );
+    }
+
+    #[test]
+    fn only_the_flagship_rarities_are_unique() {
+        for rarity in 3..=5 {
+            assert!(is_unique_rarity(rarity), "rarity {rarity}");
+        }
+        for rarity in [0, 1, 2, 6] {
+            assert!(!is_unique_rarity(rarity), "rarity {rarity}");
+        }
+    }
+
+    #[test]
+    fn the_installed_master_reproduces_the_published_skill_table() {
+        let Some(path) = master_path() else {
+            return;
+        };
+        let catalog = load(&path).expect("the installed master.mdb opens");
+        let published = published_table();
+        assert!(catalog.grades.len() > published.len());
+
+        let mut role_differences = Vec::new();
+        for (id, entry) in &published {
+            let derived = catalog.grades.get(id).unwrap_or_else(|| panic!("{id} is missing"));
+            assert_eq!(derived.grade, entry.g, "grade value for {id}");
+            assert_eq!(derived.unique, entry.u == Some(1), "unique flag for {id}");
+            if derived.role != entry.r {
+                role_differences.push(*id);
+            }
+        }
+        role_differences.sort_unstable();
+        assert_eq!(
+            role_differences, ROLE_EXCEPTIONS,
+            "the activation condition decides the role; these are the ids where the published table disagrees"
+        );
+    }
+
+    #[test]
+    fn evolution_skills_are_scored_rather_than_skipped() {
+        let Some(path) = master_path() else {
+            return;
+        };
+        let catalog = load(&path).expect("the installed master.mdb opens");
+        let evolutions: Vec<&SkillGrade> = catalog
+            .grades
+            .values()
+            .filter(|g| !g.unique && g.grade >= 461)
+            .collect();
+        assert!(
+            !evolutions.is_empty(),
+            "evolution skills carry a grade value above the ordinary skills"
+        );
     }
 }

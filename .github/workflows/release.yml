@@ -19,9 +19,8 @@
 # on windows-latest). Prefer dumpbin over llvm-nm because it is the PE-native
 # export reader already available with the VS Build Tools — no extra install.
 #
-# SECRET decision: rg found no build-time env!/option_env! secrets in
-# crates/honse-telemetry (only env!("OUT_DIR") for prost). Drop horse-act's
-# HORSEACT_HMAC_KEY; no equivalent secret to wire.
+# SECRET decision: rg found no build-time env!/option_env! secrets in any
+# crate. Drop horse-act's HORSEACT_HMAC_KEY; no equivalent secret to wire.
 #
 # RELEASE BODY: bump the egui version string below when re-pinning for a new
 # Hachimi-Edge release (must match Cargo.lock / workspace = pin).

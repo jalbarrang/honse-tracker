@@ -9,12 +9,6 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use edge_sdk::Sdk;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
-pub struct HostedDataUrls {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tracker_data_url: Option<String>,
-}
-
 pub struct PluginConfig<T: Serialize + DeserializeOwned + Default> {
     path: PathBuf,
     pub value: T,
@@ -116,8 +110,6 @@ mod tests {
         name: String,
         #[serde(default)]
         count: u32,
-        #[serde(default)]
-        hosted: HostedDataUrls,
     }
 
     #[test]
@@ -154,16 +146,11 @@ mod tests {
         let mut cfg = PluginConfig::<Demo>::load_from_path(path.clone());
         cfg.value.name = "honse".into();
         cfg.value.count = 42;
-        cfg.value.hosted.tracker_data_url = Some("https://example.test/tracker".into());
         cfg.save().unwrap();
 
         let cfg2 = PluginConfig::<Demo>::load_from_path(path);
         assert_eq!(cfg2.value.name, "honse");
         assert_eq!(cfg2.value.count, 42);
-        assert_eq!(
-            cfg2.value.hosted.tracker_data_url.as_deref(),
-            Some("https://example.test/tracker")
-        );
     }
 
     #[test]
@@ -176,22 +163,5 @@ mod tests {
         let tmp = PathBuf::from(format!("{}.tmp", path.display()));
         assert!(!tmp.exists(), "temp file must not remain after save");
         assert!(path.is_file());
-    }
-
-    #[test]
-    fn hosted_data_url_round_trips() {
-        let u = HostedDataUrls {
-            tracker_data_url: Some("https://example.test/tracker".into()),
-        };
-        let text = serde_json::to_string(&u).unwrap();
-        assert_eq!(serde_json::from_str::<HostedDataUrls>(&text).unwrap(), u);
-    }
-
-    #[test]
-    fn retired_icon_override_still_loads() {
-        let text =
-            r#"{"tracker_data_url":"https://example.test/tracker","icons_data_url":"https://example.test/icons"}"#;
-        let u = serde_json::from_str::<HostedDataUrls>(text).unwrap();
-        assert_eq!(u.tracker_data_url.as_deref(), Some("https://example.test/tracker"));
     }
 }
