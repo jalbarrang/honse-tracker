@@ -90,14 +90,32 @@ spirit tree as a pyramid, whether the game is offering a burst, facility points
 with the level they reach, and the guide's advisories with warnings keeping their
 colour.
 
-The pyramid draws the game's own art where it can. The insight-tree screen hands
-each slot its sprite when the game builds that screen, and the plugin takes a copy
-of the slot's image when that happens: the atlas is read once, cached, and each
-tile draws its own rectangle out of it. Nothing is extracted, downloaded or
+The pyramid draws the game's own art where it can. The tiles are UI sprites, not
+files: the insight tree's icons live in the two atlases the scenario screen loads
+(`SingleModeScenarioVenus` for its frames and buttons, `SingleModeScenarioVenusSpiritIcon`
+for the fragments, spirits and venus spirits), and the game's own lookup builds a
+sprite name from the spirit row and hands back the sprite. The plugin asks that
+lookup for each slot the run reports — fragment below the eighth slot, spirit for
+the merged nodes, venus above them — and copies the pixels out of the atlas it
+lands in, caching one upload per atlas and drawing each tile from its own
+rectangle. The answer comes from the run's rows, so the art is there without the
+insight-tree screen having been opened. Nothing is extracted, downloaded or
 redistributed — the pixels come from the copy the game already has in memory. A
-tile the plugin has no art for keeps its colour fill, and an atlas the engine
-reports as unreadable is skipped rather than guessed at, so the tree degrades to
-colours and never to a hole.
+tile the plugin has no art for keeps its colour fill, and a texture the engine
+reports as unreadable is counted and skipped rather than guessed at, so the tree
+degrades to colours and never to a hole.
+
+The one look this does not reproduce is the animated variant: the screen builds a
+timeline effect for an active-effect slot, which is a prefab rather than an atlas
+sprite. Those tiles show the flat icon.
+
+The evidence is `dump.cs` and the decompiled bodies from the Global build of
+2026-12-01 (Unity 2022.3.62f2, `GameAssembly.dll` sha256 `b6477a3c…6598b`).
+`AtlasSpritePath.SingleModeScenarioVenus` dispatches `GetSpiritIconSprite(spirit, slot)`
+on the slot number: nine to fourteen is a spirit, below nine a fragment, above
+fourteen the venus. Its one-argument siblings address a different family in the
+other atlas by `id - 1`, which is why the slot number has to be carried through
+rather than derived from the spirit id.
 
 The pyramid is drawn in the game's own shape: eight fragment slots on the bottom
 row, then four, two, and the goddess herself at the top — fifteen slots, matching

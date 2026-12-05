@@ -1,17 +1,25 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
-use gm_tokens::tree::SLOT_TOTAL;
+use gm_tokens::tree::{SpiritSlot, SLOT_TOTAL};
 
 use super::il2cpp::{
-    call_bool, call_i32, call_obj, call_obj_with_i32, method_ptr, read_i32_field_any, read_obj_array, read_ref_field,
-    resolve_obj_method,
+    call_bool, call_i32, call_obj, call_obj_with_i32, call_static_obj_with_2i32, method_ptr, resolve_obj_method,
 };
 use crate::compat::Sdk;
 
-static INSTALLED: AtomicBool = AtomicBool::new(false);
+static SPRITE_METHOD: AtomicUsize = AtomicUsize::new(0);
+
+const ASSEMBLY: &str = "umamusume.dll";
+
+const ATLAS_PATH_CLASSES: [(&str, &str); 4] = [
+    ("", "AtlasSpritePath.SingleModeScenarioVenus"),
+    ("", "SingleModeScenarioVenus"),
+    ("Gallop", "AtlasSpritePath.SingleModeScenarioVenus"),
+    ("Gallop", "SingleModeScenarioVenus"),
+];
 
 #[derive(Clone)]
 pub struct Atlas {
@@ -29,9 +37,10 @@ pub struct Placement {
 
 #[derive(Default)]
 struct Captured {
+    asked: [u32; SLOT_TOTAL],
     sprites: [usize; SLOT_TOTAL],
     placed_sprite: [usize; SLOT_TOTAL],
-    shapes: [Shape; SLOT_TOTAL],
+    pending: Vec<(u8, u32)>,
     calls: usize,
     atlases: Vec<Atlas>,
     texture_index: HashMap<usize, usize>,
@@ -40,20 +49,11 @@ struct Captured {
     unplaced: usize,
 }
 
-#[derive(Clone, Copy, Default)]
-struct Shape {
-    calls: u32,
-    icon: bool,
-    image: bool,
-    parts: u8,
-    sprite: usize,
-}
-
-static CAPTURE: Mutex<Option<Captured>> = Mutex::new(None);
+static CAPTURE: LazyLock<Mutex<Captured>> = LazyLock::new(|| Mutex::new(Captured::default()));
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    pub installed: bool,
+    pub available: bool,
     pub calls: usize,
     pub sprites: usize,
     pub atlases: usize,
@@ -64,22 +64,15 @@ pub struct Report {
 
 #[must_use]
 pub fn report() -> Report {
-    let guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
-    let installed = INSTALLED.load(Ordering::Acquire);
-    match guard.as_ref() {
-        Some(captured) => Report {
-            installed,
-            calls: captured.calls,
-            sprites: captured.sprites.iter().filter(|&&sprite| sprite != 0).count(),
-            atlases: captured.atlases.len(),
-            placements: captured.placements.len(),
-            unreadable: captured.unreadable,
-            unplaced: captured.unplaced,
-        },
-        None => Report {
-            installed,
-            ..Report::default()
-        },
+    let captured = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
+    Report {
+        available: SPRITE_METHOD.load(Ordering::Acquire) != 0,
+        calls: captured.calls,
+        sprites: captured.sprites.iter().filter(|&&sprite| sprite != 0).count(),
+        atlases: captured.atlases.len(),
+        placements: captured.placements.len(),
+        unreadable: captured.unreadable,
+        unplaced: captured.unplaced,
     }
 }
 
@@ -88,8 +81,9 @@ pub fn atlas(index: usize) -> Option<Atlas> {
     CAPTURE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .and_then(|captured| captured.atlases.get(index).cloned())
+        .atlases
+        .get(index)
+        .cloned()
 }
 
 #[must_use]
@@ -97,8 +91,8 @@ pub fn placements() -> Vec<Placement> {
     CAPTURE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .map_or_else(Vec::new, |captured| captured.placements.clone())
+        .placements
+        .clone()
 }
 
 #[repr(C)]
@@ -117,36 +111,6 @@ fn uv_of(rect: Rect, width: f32, height: f32) -> [f32; 4] {
     let bottom = 1.0 - (rect.y + rect.height) / height;
     let top = 1.0 - rect.y / height;
     [left, bottom, right, top]
-}
-
-fn sprite_of(image: *mut c_void) -> usize {
-    if image.is_null() {
-        return 0;
-    }
-    unsafe { read_ref_field(image, &["m_Sprite"]) as usize }
-}
-
-unsafe fn part_image(spirit_icon: *mut c_void, part: &str) -> *mut c_void {
-    let node = unsafe { read_ref_field(spirit_icon, &[part]) };
-    if node.is_null() {
-        return std::ptr::null_mut();
-    }
-    unsafe { read_ref_field(node, &["_emptyIconImage"]) }
-}
-
-unsafe fn slot_sprite(slot: *mut c_void) -> usize {
-    let icon = unsafe { read_ref_field(slot, &["_spiritIcon"]) };
-    let direct = sprite_of(unsafe { read_ref_field(icon, &["_iconImage"]) });
-    if direct != 0 {
-        return direct;
-    }
-    for part in ["_iconFragment", "_iconSpirit", "_iconVenusSpirit"] {
-        let found = sprite_of(unsafe { part_image(icon, part) });
-        if found != 0 {
-            return found;
-        }
-    }
-    sprite_of(unsafe { read_ref_field(slot, &["_baseImage"]) })
 }
 
 struct SpriteRead {
@@ -302,11 +266,80 @@ unsafe fn read_sprite(sprite: *mut c_void) -> Option<SpriteRead> {
     })
 }
 
-pub fn harvest() {
-    let mut guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(captured) = guard.as_mut() else {
-        return;
+fn slot_sprite(spirit_id: u32, slot: u8) -> usize {
+    let method = SPRITE_METHOD.load(Ordering::Acquire);
+    if method == 0 {
+        return 0;
+    }
+    unsafe {
+        call_static_obj_with_2i32(
+            method as *const c_void,
+            i32::try_from(spirit_id).unwrap_or(0),
+            i32::from(slot) + 1,
+        ) as usize
+    }
+}
+
+fn requests(slots: &[SpiritSlot]) -> Vec<(u8, u32)> {
+    slots
+        .iter()
+        .filter(|slot| usize::from(slot.spirit_num) < SLOT_TOTAL && slot.spirit_id != 0)
+        .map(|slot| (slot.spirit_num, slot.spirit_id))
+        .collect()
+}
+
+pub fn resolve() -> bool {
+    if SPRITE_METHOD.load(Ordering::Acquire) != 0 {
+        return true;
+    }
+    let sdk = Sdk::get();
+    let Some(image) = sdk.get_assembly_image(ASSEMBLY) else {
+        hlog_warn!(target: "venus-art", "venus art: {ASSEMBLY} image not found");
+        return false;
     };
+    let method = ATLAS_PATH_CLASSES.iter().find_map(|(namespace, name)| {
+        let class = sdk.get_class(image, namespace, name)?;
+        sdk.get_method(class, "GetSpiritIconSprite", 2)
+            .filter(|method| !method.is_null())
+    });
+    let Some(method) = method else {
+        hlog_warn!(target: "venus-art", "venus art: the atlas path class did not resolve");
+        return false;
+    };
+    SPRITE_METHOD.store(method as usize, Ordering::Release);
+    hlog_info!(target: "venus-art", "venus art: slot sprites come from the game's own atlas path");
+    true
+}
+
+pub fn observe(slots: &[SpiritSlot]) {
+    CAPTURE.lock().unwrap_or_else(PoisonError::into_inner).pending = requests(slots);
+}
+
+pub fn harvest() {
+    let pending = std::mem::take(&mut CAPTURE.lock().unwrap_or_else(PoisonError::into_inner).pending);
+    let known = {
+        let captured = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
+        (captured.asked, captured.sprites)
+    };
+    let wanted: Vec<(u8, u32)> = pending
+        .into_iter()
+        .filter(|&(slot, spirit_id)| {
+            let index = usize::from(slot);
+            known.0[index] != spirit_id || known.1[index] == 0
+        })
+        .collect();
+    let resolved: Vec<(u8, u32, usize)> = wanted
+        .into_iter()
+        .map(|(slot, spirit_id)| (slot, spirit_id, slot_sprite(spirit_id, slot)))
+        .collect();
+
+    let mut captured = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
+    captured.calls += resolved.len();
+    for (slot, spirit_id, sprite) in resolved {
+        captured.asked[usize::from(slot)] = spirit_id;
+        captured.sprites[usize::from(slot)] = sprite;
+    }
+
     let sprites: Vec<(usize, usize)> = (0..SLOT_TOTAL)
         .filter(|&slot| captured.sprites[slot] != 0 && captured.placed_sprite[slot] != captured.sprites[slot])
         .map(|slot| (slot, captured.sprites[slot]))
@@ -362,82 +395,8 @@ pub fn harvest() {
     }
 }
 
-#[must_use]
-pub fn shapes() -> Vec<String> {
-    let guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(captured) = guard.as_ref() else {
-        return Vec::new();
-    };
-    captured
-        .shapes
-        .iter()
-        .enumerate()
-        .filter(|(_, shape)| shape.calls > 0)
-        .map(|(slot, shape)| {
-            format!(
-                "slot {slot}: calls={} icon={} image={} parts={:03b} sprite={:#x}",
-                shape.calls, shape.icon, shape.image, shape.parts, shape.sprite
-            )
-        })
-        .collect()
-}
-
-pub fn capture_tree(tree: usize) {
-    if tree == 0 {
-        return;
-    }
-    let tree = tree as *mut c_void;
-    let array = unsafe { read_ref_field(tree, &["_spiritSlotArray"]) };
-    let Some((base, len)) = (unsafe { read_obj_array(array) }) else {
-        return;
-    };
-    for index in 0..len.min(SLOT_TOTAL) {
-        let slot = unsafe { *base.add(index) };
-        if !slot.is_null() {
-            capture_slot(slot as usize);
-        }
-    }
-}
-
-pub fn capture_slot(slot: usize) {
-    if slot == 0 {
-        return;
-    }
-    let slot = slot as *mut c_void;
-    let number = unsafe { read_i32_field_any(slot, &["_spiritTreeSlotNum"]) } - 1;
-    if !(0..SLOT_TOTAL as i32).contains(&number) {
-        return;
-    }
-    let num = number as usize;
-    let icon = unsafe { read_ref_field(slot, &["_spiritIcon"]) };
-    let image = unsafe { read_ref_field(icon, &["_iconImage"]) };
-    let mut parts = 0u8;
-    for (bit, part) in ["_iconFragment", "_iconSpirit", "_iconVenusSpirit"].iter().enumerate() {
-        if !unsafe { read_ref_field(icon, &[part]) }.is_null() {
-            parts |= 1 << bit;
-        }
-    }
-    let sprite = unsafe { slot_sprite(slot) };
-
-    let mut guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(captured) = guard.as_mut() {
-        captured.calls += 1;
-        captured.shapes[num] = Shape {
-            calls: captured.shapes[num].calls.saturating_add(1),
-            icon: !icon.is_null(),
-            image: !image.is_null(),
-            parts,
-            sprite,
-        };
-        if sprite != 0 {
-            captured.sprites[num] = sprite;
-        }
-    }
-}
-
 pub fn reset() {
-    *CAPTURE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Captured::default());
-    INSTALLED.store(true, Ordering::Release);
+    *CAPTURE.lock().unwrap_or_else(PoisonError::into_inner) = Captured::default();
 }
 
 #[cfg(test)]
@@ -503,12 +462,24 @@ mod tests {
     }
 
     #[test]
-    fn the_game_numbers_its_slots_from_one() {
-        for ui_slot in 1..=15i32 {
-            let index = ui_slot - 1;
-            assert!((0..SLOT_TOTAL as i32).contains(&index), "{ui_slot}");
-        }
-        assert_eq!(15 - 1, 14, "the Venus slot is the last index");
+    fn a_slot_index_is_asked_for_as_the_game_itself_numbers_it() {
+        let asked: Vec<i32> = (0..SLOT_TOTAL as u8).map(|slot| i32::from(slot) + 1).collect();
+        assert_eq!(asked.first(), Some(&1), "the first bottom slot is the game's 1");
+        assert_eq!(asked.last(), Some(&15), "the venus sits in the game's fifteenth slot");
+        assert_eq!(i32::from(14u8) + 1, 15, "index 14 reaches the venus branch at >14");
+        assert_eq!(i32::from(13u8) + 1, 14, "index 13 stays a merged spirit node");
+    }
+
+    #[test]
+    fn only_tree_slots_carrying_a_spirit_are_asked_for() {
+        let slot = |spirit_num: u8, spirit_id: u32| SpiritSlot {
+            spirit_num,
+            spirit_id,
+            effect_group_id: 10,
+        };
+        let rows = [slot(0, 501), slot(7, 502), slot(15, 503), slot(3, 0), slot(14, 9040)];
+        assert_eq!(requests(&rows), vec![(0, 501), (7, 502), (14, 9040)]);
+        assert!(requests(&[]).is_empty());
     }
 
     #[test]

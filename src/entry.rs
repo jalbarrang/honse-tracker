@@ -55,8 +55,8 @@ unsafe extern "C" fn on_game_initialized(_userdata: *mut c_void) {
     if apply_hooks::install() {
         hlog_info!(target: "training-tracker", "Apply response hooks installed");
     }
-    if crate::venus_art_hook::install() {
-        hlog_info!(target: "training-tracker", "Insight-tree art hook installed");
+    if honse_memory::venus_art::resolve() {
+        hlog_info!(target: "training-tracker", "Insight-tree slot art resolved");
     }
 
     let settings = crate::config::read(|file| file.settings.clone());

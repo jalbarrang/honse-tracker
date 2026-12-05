@@ -248,7 +248,6 @@ fn capture_settled_turn_inner() {
         crate::ui::publish(s);
     }
     honse_memory::venus_art::harvest();
-    crate::venus_art_hook::flush_report();
     log_career_diagnostic(&evaluations, &support_ids, &fired_events);
 
     if let Ok(mut prev) = PREV_SUPPORT_IDS.lock() {

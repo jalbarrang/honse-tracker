@@ -60,7 +60,6 @@ pub(crate) mod planner_export;
 pub(crate) mod race_cutin;
 mod song_plan;
 mod ui;
-mod venus_art_hook;
 
 pub(crate) fn suspend_reads_for_command() {
     career_poll::enter_command();

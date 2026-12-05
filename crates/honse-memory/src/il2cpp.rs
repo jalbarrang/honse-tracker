@@ -58,6 +58,12 @@ pub(super) unsafe fn call_obj_with_2i32(this: *mut c_void, mi: *const c_void, a:
     fp(this, a, b, mi)
 }
 
+#[inline]
+pub(super) unsafe fn call_static_obj_with_2i32(mi: *const c_void, a: i32, b: i32) -> *mut c_void {
+    let fp: extern "C" fn(i32, i32, *const c_void) -> *mut c_void = unsafe { std::mem::transmute(method_ptr(mi)) };
+    fp(a, b, mi)
+}
+
 pub(super) unsafe fn read_il2cpp_string(str_obj: *mut c_void) -> Option<String> {
     unsafe {
         if str_obj.is_null() {

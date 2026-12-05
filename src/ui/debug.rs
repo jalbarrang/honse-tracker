@@ -85,10 +85,10 @@ fn body(ui: &mut egui::Ui) {
 
 fn venus_row(ui: &mut egui::Ui) {
     let art = honse_memory::venus_art::report();
-    let (text, colour) = if !art.installed {
-        ("hook not installed".to_string(), theme::TEXT_UNKNOWN)
+    let (text, colour) = if !art.available {
+        ("atlas path unresolved".to_string(), theme::TEXT_UNKNOWN)
     } else if art.sprites == 0 {
-        (format!("{} hook calls, no sprite yet", art.calls), theme::TEXT_UNKNOWN)
+        (format!("{} lookups, no sprite yet", art.calls), theme::TEXT_UNKNOWN)
     } else if art.placements == 0 {
         (
             format!(

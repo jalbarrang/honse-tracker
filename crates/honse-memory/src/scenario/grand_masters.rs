@@ -180,6 +180,7 @@ pub fn poll_live() {
     }
 
     let packet = unsafe { read_packet(venus) };
+    crate::venus_art::observe(&packet.spirit_info_array);
     let mut tracker = TRACKER.lock().unwrap_or_else(PoisonError::into_inner);
     for slot in &packet.spirit_info_array {
         tracker.join(slot);
@@ -202,6 +203,7 @@ pub fn reset() {
     *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     *LIVE_POINTERS.lock().unwrap_or_else(PoisonError::into_inner) = [0; 4];
     LIVE_VENUS.store(0, Ordering::Release);
+    crate::venus_art::reset();
 }
 
 pub(super) fn observe(chara: *mut c_void, turn: i32) -> Option<GmState> {
