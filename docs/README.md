@@ -10,7 +10,7 @@ the fact it was pointing at, so they describe behaviour and evidence instead.
 | --- | --- |
 | [game-memory.md](game-memory.md) | how the game is read: IL2CPP layouts, the singleton chains, obscured values, thread and crash rules |
 | [master-data.md](master-data.md) | the client's `master.mdb`: support-card chains, hint groups, skill grades, names, and why it is the source |
-| [asset-loading.md](asset-loading.md) | how a sprite name becomes pixels: atlas types, the load key, what a bundle texture costs to read |
+| [asset-loading.md](asset-loading.md) | the whole chain from a sprite name to pixels: the `meta` manifest, the masked cache file, the bundle loader, atlas types, load hashes, readback |
 | [lifecycle-and-hooks.md](lifecycle-and-hooks.md) | the one safe state for reads, the hooks that drive it, capture scheduling and the diagnostics |
 | [panels.md](panels.md) | what each HUD panel shows, the three freshness faces, keys, layout |
 | [overlay-and-input.md](overlay-and-input.md) | the D3D11 pass, panel dragging, hotkeys, message swallowing, the theme |
