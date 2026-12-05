@@ -264,16 +264,17 @@ that has not completed, not an asset that does not exist.
 
 ## Reading it yourself
 
-The bundle half of this page — masking, padding, the manifest key — is enough to
-extract art offline, which is what the sibling asset-extraction notes do (`re/ASSET_ICONS.md`
-and the `umamusume-assets` skill in the honse-derby experiments): they carry the
-manifest password, the base-key constant as read from a live process, the extractor
-and its failure table. Nothing in this workspace reads a bundle, so that half is
-cited rather than duplicated, and the constants it depends on are checked against
-the build named below rather than assumed.
+The bundle half of this page — the manifest schema, the masking schedule, the padded
+container — is enough to build an offline extractor, and that is where this page
+stops, because nothing in this workspace reads a bundle. Everything an extractor
+needs is re-derivable from the build rather than carried here: the schema and the
+prepared statements are string literals in the assembly, the masking keys are a
+static byte array in it, and the manifest password is a project preference the
+client writes for itself. Two of those three change with a game update, so a tool
+built on them has to be re-checked against the build it opens, never assumed.
 
-Evidence: `dump.cs`, `stringliteral.json` (the DDL and prepared statements above are
-the game's own strings) and the decompiled method bodies from the Global build of
-2026-12-01 — Unity 2022.3.62f2, `GameAssembly.dll` sha256
+Evidence: an IL2CPP dump of the Global build of 2026-12-01 (`dump.cs`, its
+`stringliteral.json`, and decompiled method bodies), Unity 2022.3.62f2,
+`GameAssembly.dll` sha256
 `b6477a3c002d15ce88d88fe8bc124512f06755ca7243564f21b8b5754d65598b`. The cache
 figures (305,411 files, ~130 MB) come from the same install.
